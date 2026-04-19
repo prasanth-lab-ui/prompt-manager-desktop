@@ -1,0 +1,532 @@
+{% extends "base.html" %}
+{% block title %}{{ project.project_name }} — Prompt Manager{% endblock %}
+
+{% block content %}
+<div x-data="projectDetail('{{ slug }}')" x-init="init()">
+
+  <!-- Project Header -->
+  <div class="page-header">
+    <div>
+      <div class="breadcrumb"><a href="/">Projects</a> / {{ project.project_name }}</div>
+      <h1 class="page-title" x-text="projectName">{{ project.project_name }}</h1>
+      <p class="page-subtitle" x-text="projectDesc">{{ project.description }}</p>
+      <div class="tech-badges">
+        {% for tech in project.tech_stack %}
+        <span class="badge badge-tech">{{ tech }}</span>
+        {% endfor %}
+      </div>
+    </div>
+    <button class="btn btn-primary" @click="openAddPhase = true">+ Add Phase</button>
+  </div>
+
+  <!-- Version Summary Bar -->
+  <div class="version-summary-bar"
+       x-show="versionSummary.total_commits > 0"
+       style="display:flex;align-items:center;gap:12px;padding:8px 0;font-size:12px;color:var(--text-secondary);flex-wrap:wrap;margin-bottom:4px;">
+    <span>
+      <span style="color:var(--text-primary);font-weight:500" x-text="versionSummary.total_commits"></span>
+      <span x-text="' commit' + (versionSummary.total_commits !== 1 ? 's' : '')"></span>
+    </span>
+    <span style="color:var(--border)">│</span>
+    <span x-show="versionSummary.latest_message">
+      Latest: "<span x-text="versionSummary.latest_message"></span>"
+    </span>
+    <span style="color:var(--border)" x-show="versionSummary.total_tags > 0">│</span>
+    <span x-show="versionSummary.total_tags > 0">
+      <span style="color:var(--accent-purple)">🏷</span>
+      <span x-text="versionSummary.total_tags + ' tag' + (versionSummary.total_tags !== 1 ? 's' : '')"></span>
+    </span>
+  </div>
+
+  <!-- Token Summary Bar -->
+  <div class="project-token-bar" id="project-token-bar" style="display:none">
+    <span class="token-stat">Tokens: <strong id="ptb-total-tokens">—</strong></span>
+    <span style="color:var(--border)">│</span>
+    <span class="token-stat">Est. cost: <strong id="ptb-total-cost">—</strong></span>
+    <span style="color:var(--border)">│</span>
+    <span class="token-stat">Budget: <strong id="ptb-budget-pct">—</strong></span>
+    <a href="/project/{{ slug }}/tokens">Token Dashboard →</a>
+  </div>
+
+  <!-- Design System Panel -->
+  <div class="panel" x-show="Object.keys(designSystem.colors).length > 0">
+    <div class="panel-header">
+      <h3>Design System</h3>
+    </div>
+    <div class="color-swatches">
+      <template x-for="(hex, name) in designSystem.colors" :key="name">
+        <div class="swatch" :title="name + ': ' + hex">
+          <div class="swatch-color" :style="'background:' + hex"></div>
+          <span class="swatch-label" x-text="name"></span>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- Phase Timeline -->
+  <div class="section-header">
+    <h2>Phases</h2>
+    <span class="phase-count" x-text="phases.length + ' phases'"></span>
+  </div>
+
+  <div class="timeline" id="timeline">
+    <template x-for="(phase, idx) in phases" :key="phase.id">
+      <div class="timeline-item" :class="'status-' + phase.status">
+        <div class="timeline-connector" x-show="idx < phases.length - 1"></div>
+
+        <div class="timeline-dot" :class="'dot-' + phase.status">
+          <span x-text="phase.status === 'completed' ? '✓' : phase.status === 'in_progress' ? '●' : '🔒'"></span>
+        </div>
+
+        <div class="timeline-card" @click="toggleExpand(phase.id)">
+          <!-- Card Header -->
+          <div class="timeline-card-header">
+            <div class="timeline-card-title">
+              <span class="phase-id" x-text="phase.id"></span>
+              <span class="phase-name" x-text="phase.name"></span>
+            </div>
+            <div class="timeline-card-actions" @click.stop>
+              <!-- Branch badge -->
+              <template x-if="phaseBranch(phase.id) && phaseBranch(phase.id) !== 'main'">
+                <span style="font-size:10px;padding:1px 6px;border-radius:3px;background:rgba(188,140,255,0.12);color:var(--accent-purple);border:1px solid rgba(188,140,255,0.25);font-family:monospace"
+                      x-text="'⎇ ' + phaseBranch(phase.id)"></span>
+              </template>
+              <template x-if="phaseHasMultipleBranches(phase.id)">
+                <a :href="'/project/' + slug + '/phase/' + phase.id + '/history'"
+                   style="font-size:10px;color:var(--text-secondary);text-decoration:none"
+                   x-text="(branchInfo[phase.id]?.count || 0) + ' branches'"></a>
+              </template>
+              <!-- Commit count badge -->
+              <span x-show="phaseCommitCount(phase.id) > 0"
+                    style="font-size:11px;color:var(--text-secondary);font-family:monospace"
+                    x-text="phaseCommitCount(phase.id) + ' commits'"></span>
+
+              <!-- Word count badge (shows after prompt loaded) -->
+              <span class="prompt-word-count"
+                    x-show="promptPreviews[phase.id]"
+                    x-text="(promptPreviews[phase.id]?.word_count || 0) + ' words'"></span>
+
+              <!-- Token count badge -->
+              <span class="token-badge"
+                    :id="'tk-badge-' + phase.id"
+                    style="display:none"></span>
+
+              <!-- Story status badge -->
+              <template x-if="storyStatuses[phase.id]">
+                <span class="story-badge"
+                      :class="storyStatuses[phase.id].needs_regeneration ? 'story-badge-outdated'
+                            : storyStatuses[phase.id].has_story ? 'story-badge-current'
+                            : 'story-badge-none'"
+                      :title="storyStatuses[phase.id].needs_regeneration ? 'Story outdated — prompt changed'
+                            : storyStatuses[phase.id].has_story ? 'Story up to date'
+                            : 'No story yet'"
+                      x-text="storyStatuses[phase.id].needs_regeneration ? '⚠ story'
+                            : storyStatuses[phase.id].has_story ? '📖 story'
+                            : '○ story'"></span>
+              </template>
+
+              <span class="status-badge" :class="'badge-' + phase.status"
+                    x-text="phase.status.replace('_', ' ')"></span>
+
+              <!-- Status dropdown -->
+              <div class="status-dropdown" x-data="{ open: false }">
+                <button class="btn btn-ghost btn-xs" @click="open = !open">▾</button>
+                <div class="dropdown-menu" x-show="open" @click.away="open = false">
+                  <button @click="updateStatus(phase.id, 'in_progress'); open = false"
+                          :disabled="phase.status === 'locked'">In Progress</button>
+                  <button @click="updateStatus(phase.id, 'completed'); open = false">Complete</button>
+                  <button @click="updateStatus(phase.id, 'locked'); open = false">Lock</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Description -->
+          <p class="phase-desc" x-text="phase.description"></p>
+
+          <!-- Dependencies -->
+          <div x-show="phase.depends_on && phase.depends_on.length" class="phase-deps">
+            Depends on:
+            <template x-for="dep in phase.depends_on" :key="dep">
+              <span class="badge badge-dep" x-text="dep"></span>
+            </template>
+          </div>
+
+          <!-- Expanded: prompt preview + actions -->
+          <div class="phase-expand" x-show="expanded === phase.id" @click.stop>
+
+            <!-- Loading state -->
+            <div x-show="expanded === phase.id && !promptPreviews[phase.id]"
+                 style="color:var(--text-secondary);font-size:12px;padding:8px 0">
+              Loading prompt…
+            </div>
+
+            <!-- Prompt preview -->
+            <template x-if="promptPreviews[phase.id]">
+              <div>
+                <div x-show="promptPreviews[phase.id]?.preview_lines?.length > 0">
+                  <div class="prompt-preview-text"
+                       x-text="promptPreviews[phase.id]?.preview_lines?.join('\n')"></div>
+                </div>
+
+                <!-- Actions row -->
+                <div class="prompt-actions">
+                  <a :href="'/project/' + slug + '/phase/' + phase.id + '/edit'"
+                     class="btn btn-ghost btn-xs"
+                     x-text="phase.status === 'locked' ? 'View Prompt' : 'Edit Prompt'"></a>
+
+                  <a :href="'/project/' + slug + '/phase/' + phase.id + '/story'"
+                     class="btn btn-ghost btn-xs">📖 Story</a>
+
+                  <a :href="'/project/' + slug + '/phase/' + phase.id + '/history'"
+                     class="btn btn-ghost btn-xs">🕐 History</a>
+
+                  <!-- Latest commit message (if any) -->
+                  <span x-show="phaseLatestMsg(phase.id)"
+                        style="font-size:11px;color:var(--text-secondary);font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px"
+                        :title="phaseLatestMsg(phase.id)"
+                        x-text="phaseLatestMsg(phase.id)"></span>
+
+                  <!-- Choose template (shown when prompt is empty) -->
+                  <template x-if="promptPreviews[phase.id]?.word_count < 15 && phase.status !== 'locked'">
+                    <select class="template-select-inline"
+                            @change="applyTemplateForPhase(phase.id, $event.target.value); $event.target.value = ''">
+                      <option value="">Choose template…</option>
+                      <option value="screen">Screen</option>
+                      <option value="feature">Feature</option>
+                      <option value="architecture">Architecture</option>
+                      <option value="api">API</option>
+                      <option value="custom">Custom</option>
+                    </select>
+                  </template>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <!-- Empty state -->
+    <div x-show="phases.length === 0" class="empty-state-sm">
+      <p>No phases yet. Add your first phase to get started.</p>
+    </div>
+  </div>
+
+  <!-- Agent Continuity Section -->
+  <div class="continuity-section"
+       x-data="continuityPanel('{{ slug }}')"
+       x-init="init()">
+    <div class="continuity-header">
+      <h3>Agent Continuity</h3>
+      <span style="font-size:11px;color:var(--text-secondary)"
+            x-text="handoffCount + ' handoff' + (handoffCount !== 1 ? 's' : '')"></span>
+    </div>
+    <div class="continuity-session-info">
+      <template x-if="activeSession">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="continuity-dot"></span>
+          <span>
+            <strong x-text="activeSession.session_name || 'Active session'"></strong>
+            <span style="color:var(--text-secondary)"
+                  x-text="' • ' + (activeSession.agent_type || '').replace('_',' ') + (activeSession.model_used ? ' • ' + activeSession.model_used : '')"></span>
+          </span>
+        </div>
+      </template>
+      <template x-if="!activeSession">
+        <span style="color:var(--text-secondary);font-size:12px">No active session — start one or create a handoff.</span>
+      </template>
+    </div>
+    <div class="continuity-actions">
+      <a :href="'/project/{{ slug }}/handoff'" class="btn btn-primary btn-sm">🔄 New Handoff</a>
+      <a :href="'/project/{{ slug }}/sessions'" class="btn btn-ghost btn-sm">📋 View Sessions</a>
+      <button class="btn btn-ghost btn-sm" @click="quickResume('{{ slug }}')"
+              title="Generate resumable prompt and copy to clipboard">⚡ Quick Resume Prompt</button>
+    </div>
+  </div>
+
+  <!-- Add Phase Modal -->
+  <div class="modal-backdrop" x-show="openAddPhase" x-transition @click.self="openAddPhase = false">
+    <div class="modal" @click.stop>
+      <div class="modal-header">
+        <h2>Add Phase</h2>
+        <button class="modal-close" @click="openAddPhase = false">✕</button>
+      </div>
+
+      <form @submit.prevent="addPhase">
+        <div class="form-group">
+          <label class="form-label">Phase Name</label>
+          <input class="form-input" type="text" x-model="phaseForm.name"
+                 placeholder="e.g. Home Screen" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Description</label>
+          <textarea class="form-input form-textarea" x-model="phaseForm.description"
+                    placeholder="What this phase covers" rows="3"></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Dependencies</label>
+          <input class="form-input" type="text" x-model="phaseForm.depends_on_raw"
+                 placeholder="phase_01, phase_02" />
+          <span class="form-hint">Comma-separated phase IDs (leave blank for none)</span>
+        </div>
+
+        <div class="form-error" x-show="phaseError" x-text="phaseError"></div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" @click="openAddPhase = false">Cancel</button>
+          <button type="submit" class="btn btn-primary" :disabled="phaseLoading">
+            <span x-show="!phaseLoading">Add Phase</span>
+            <span x-show="phaseLoading">Adding…</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<link rel="stylesheet" href="/static/css/story.css" />
+<link rel="stylesheet" href="/static/css/token.css" />
+<link rel="stylesheet" href="/static/css/handoff.css" />
+<style>
+.template-select-inline {
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-secondary);
+  font-size: 11px;
+  padding: 3px 7px;
+  cursor: pointer;
+  font-family: var(--font);
+}
+</style>
+<script>
+function projectDetail(slug) {
+  return {
+    slug,
+    phases: {{ project.phases | tojson }},
+    designSystem: {{ project.design_system | tojson }},
+    projectName: {{ project.project_name | tojson }},
+    projectDesc: {{ project.description | tojson }},
+    expanded: null,
+    promptPreviews: {},
+    storyStatuses: {},
+    versionSummary: { total_commits: 0, latest_message: null, latest_at: null, total_tags: 0, phases: [] },
+    openAddPhase: false,
+    phaseLoading: false,
+    phaseError: '',
+    phaseForm: { name: '', description: '', depends_on_raw: '' },
+
+    branchInfo: {},   // { phase_id: { name, count } }
+
+    init() {
+      window.__openNewProject = () => { window.location.href = '/'; };
+      this.loadStoryStatuses();
+      this.loadVersionSummary();
+      this.loadBranchInfo();
+    },
+
+    async loadBranchInfo() {
+      for (const phase of this.phases) {
+        try {
+          const res = await fetch(`/api/projects/${this.slug}/phases/${phase.id}/branches`);
+          if (!res.ok) continue;
+          const branches = await res.json();
+          const current = branches.find(b => b.is_current) || branches[0];
+          if (current) {
+            this.branchInfo[phase.id] = {
+              name: current.name,
+              count: branches.length,
+              hasMultiple: branches.length > 1,
+            };
+          }
+        } catch (_) {}
+      }
+    },
+
+    phaseBranch(phaseId) {
+      return this.branchInfo[phaseId]?.name || null;
+    },
+
+    phaseHasMultipleBranches(phaseId) {
+      return (this.branchInfo[phaseId]?.count || 0) > 1;
+    },
+
+    async loadVersionSummary() {
+      try {
+        const res = await fetch(`/api/projects/${this.slug}/version-summary`);
+        if (res.ok) this.versionSummary = await res.json();
+      } catch (_) {}
+    },
+
+    phaseCommitCount(phaseId) {
+      const p = (this.versionSummary.phases || []).find(p => p.phase_id === phaseId);
+      return p ? p.commit_count : 0;
+    },
+
+    phaseLatestMsg(phaseId) {
+      const p = (this.versionSummary.phases || []).find(p => p.phase_id === phaseId);
+      if (!p || !p.latest_message) return null;
+      const m = p.latest_message;
+      return m.length > 40 ? m.slice(0, 40) + '…' : m;
+    },
+
+    async loadStoryStatuses() {
+      try {
+        const res = await fetch(`/api/projects/${this.slug}/stories/status`);
+        if (!res.ok) return;
+        const list = await res.json();
+        const map = {};
+        list.forEach(s => { map[s.phase_id] = s; });
+        this.storyStatuses = map;
+      } catch (_) {}
+    },
+
+    async toggleExpand(id) {
+      if (this.expanded === id) {
+        this.expanded = null;
+        return;
+      }
+      this.expanded = id;
+      if (!this.promptPreviews[id]) {
+        await this.loadPromptPreview(id);
+      }
+    },
+
+    async loadPromptPreview(phaseId) {
+      try {
+        const res = await fetch(`/api/projects/${this.slug}/phases/${phaseId}/prompt`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const lines = data.raw.split('\n')
+          .filter(l => l.trim() && !l.startsWith('#') && !l.includes('<!-- '))
+          .slice(0, 3);
+        this.promptPreviews[phaseId] = {
+          ...data,
+          preview_lines: lines,
+        };
+      } catch (_) {}
+    },
+
+    async updateStatus(phaseId, status) {
+      const res = await fetch(`/api/projects/${this.slug}/phases/${phaseId}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      if (res.ok) {
+        const projRes = await fetch(`/api/projects/${this.slug}`);
+        if (projRes.ok) {
+          const proj = await projRes.json();
+          this.phases = proj.phases;
+        }
+      }
+    },
+
+    async applyTemplateForPhase(phaseId, templateType) {
+      if (!templateType) return;
+      const res = await fetch(`/api/projects/${this.slug}/phases/${phaseId}/prompt/template`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ template_type: templateType }),
+      });
+      if (res.ok) {
+        // Reload preview and redirect to editor
+        window.location.href = `/project/${this.slug}/phase/${phaseId}/edit`;
+      }
+    },
+
+    async addPhase() {
+      this.phaseError = '';
+      this.phaseLoading = true;
+      try {
+        const depends_on = this.phaseForm.depends_on_raw
+          .split(',').map(s => s.trim()).filter(Boolean);
+
+        const res = await fetch(`/api/projects/${this.slug}/phases`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: this.phaseForm.name,
+            description: this.phaseForm.description,
+            depends_on,
+          }),
+        });
+
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.detail || 'Failed to add phase');
+        }
+
+        const phase = await res.json();
+        this.phases.push(phase);
+        this.openAddPhase = false;
+        this.phaseForm = { name: '', description: '', depends_on_raw: '' };
+      } catch (e) {
+        this.phaseError = e.message;
+      } finally {
+        this.phaseLoading = false;
+      }
+    },
+  };
+}
+</script>
+<script src="/static/js/token.js"></script>
+<script>
+(async () => {
+  try {
+    const slug = {{ slug | tojson }};
+    const res = await fetch(`/api/projects/${slug}/tokens/summary`);
+    if (!res.ok) return;
+    const data = await res.json();
+
+    const bar = document.getElementById('project-token-bar');
+    if (bar) bar.style.display = 'flex';
+
+    const totalTk = document.getElementById('ptb-total-tokens');
+    const totalCost = document.getElementById('ptb-total-cost');
+    const budgetPct = document.getElementById('ptb-budget-pct');
+
+    if (totalTk)   totalTk.textContent  = data.total_tokens.toLocaleString('en-IN') + ' tk';
+    if (totalCost) totalCost.textContent = '₹' + data.total_cost_inr.toFixed(2);
+    if (budgetPct) budgetPct.textContent = data.budget_used_percentage + '%';
+
+    // Token badges per phase
+    for (const phase of (data.phases || [])) {
+      const badge = document.getElementById('tk-badge-' + phase.phase_id);
+      if (!badge) continue;
+      if (!phase.has_content) continue;
+      badge.style.display = 'inline-flex';
+      badge.textContent = phase.tokens.toLocaleString('en-IN') + ' tk';
+      const pct = data.budget > 0 ? (phase.tokens / data.budget) * 100 : 0;
+      badge.className = 'token-badge ' + (pct >= 100 ? 'exceeded' : pct >= 80 ? 'warning' : 'ok');
+    }
+  } catch (_) {}
+})();
+</script>
+<script src="/static/js/handoff.js"></script>
+<script>
+function continuityPanel(slug) {
+  return {
+    slug,
+    activeSession: null,
+    handoffCount: 0,
+    async init() {
+      try {
+        const [sessR, hR] = await Promise.all([
+          fetch(`/api/projects/${slug}/sessions/active`),
+          fetch(`/api/projects/${slug}/handoffs`),
+        ]);
+        const sess = await sessR.json();
+        const handoffs = await hR.json();
+        this.activeSession = sess && sess.id ? sess : null;
+        this.handoffCount = Array.isArray(handoffs) ? handoffs.length : 0;
+      } catch (_) {}
+    },
+  };
+}
+</script>
+{% endblock %}

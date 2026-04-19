@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "prompt-manager": {
+      "command": "C:\\Users\\PrasanthSubramanian\\Codes\\projects\\prompt_manager\\.venv\\Scripts\\python.exe",
+      "args": [
+        "C:\\Users\\PrasanthSubramanian\\Codes\\projects\\prompt_manager\\server\\mcp\\server.py"
+      ],
+      "env": {
+        "ANTHROPIC_API_KEY": "your-api-key-here"
+      }
+    }
+  }
+}

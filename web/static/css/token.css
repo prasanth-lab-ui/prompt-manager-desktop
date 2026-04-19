@@ -1,0 +1,516 @@
+/* ── Token panel in editor ─────────────────────────────────────────────────── */
+
+.token-panel-wrap {
+    padding: 14px 16px;
+    overflow-y: auto;
+    height: 100%;
+    box-sizing: border-box;
+}
+
+.token-panel-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.token-label {
+    font-size: 12px;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+.model-selector {
+    padding: 4px 8px;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-primary);
+    font-size: 12px;
+    cursor: pointer;
+    flex: 1;
+}
+
+.model-selector:focus {
+    outline: none;
+    border-color: var(--accent-blue);
+}
+
+/* ── Progress bars ──────────────────────────────────────────────────────────── */
+
+.token-progress {
+    height: 8px;
+    background: var(--bg-tertiary);
+    border-radius: 4px;
+    overflow: hidden;
+    margin: 6px 0 4px;
+}
+
+.token-progress-fill {
+    height: 100%;
+    border-radius: 4px;
+    transition: width 0.3s ease, background-color 0.3s ease;
+    min-width: 2px;
+}
+
+.token-progress-fill.ok       { background: var(--accent-green); }
+.token-progress-fill.warning  { background: var(--accent-orange); }
+.token-progress-fill.danger   { background: var(--accent-red); }
+.token-progress-fill.exceeded {
+    background: var(--accent-red);
+    animation: pulse-red 1.5s ease-in-out infinite;
+}
+
+@keyframes pulse-red {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0.55; }
+}
+
+/* ── Token breakdown rows ───────────────────────────────────────────────────── */
+
+.token-breakdown {
+    font-size: 12px;
+    margin: 10px 0 6px;
+}
+
+.token-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 3px 0;
+    color: var(--text-secondary);
+}
+
+.token-row.total {
+    border-top: 1px solid var(--border);
+    padding-top: 6px;
+    margin-top: 4px;
+    font-weight: 600;
+    color: var(--text-primary);
+    font-size: 13px;
+}
+
+.token-cost {
+    font-size: 13px;
+    color: var(--accent-green);
+    margin: 6px 0;
+}
+
+/* ── Budget warning banner ──────────────────────────────────────────────────── */
+
+.budget-warning {
+    padding: 7px 12px;
+    background: rgba(240, 136, 62, 0.1);
+    border: 1px solid rgba(240, 136, 62, 0.3);
+    border-radius: 6px;
+    color: var(--accent-orange);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.budget-exceeded {
+    background: rgba(248, 81, 73, 0.1);
+    border-color: rgba(248, 81, 73, 0.35);
+    color: var(--accent-red);
+}
+
+/* ── Section breakdown bars ─────────────────────────────────────────────────── */
+
+.section-breakdown-container {
+    margin-top: 10px;
+}
+
+.section-breakdown-title {
+    font-size: 11px;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 8px;
+}
+
+.section-token-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 0;
+}
+
+.section-token-label {
+    width: 110px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.section-bar-track {
+    flex: 1;
+    height: 12px;
+    background: var(--bg-tertiary);
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.section-token-fill {
+    height: 100%;
+    background: var(--accent-blue);
+    border-radius: 3px;
+    opacity: 0.7;
+    transition: width 0.2s ease;
+    min-width: 2px;
+}
+
+.section-token-value {
+    font-size: 10px;
+    color: var(--text-secondary);
+    font-family: monospace;
+    white-space: nowrap;
+    width: 80px;
+    text-align: right;
+    flex-shrink: 0;
+}
+
+/* ── Model comparison table ─────────────────────────────────────────────────── */
+
+.model-compare-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.model-compare-table th {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-weight: 500;
+    font-size: 12px;
+}
+
+.model-compare-table td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+}
+
+.model-compare-table tr.current-model td {
+    background: rgba(88, 166, 255, 0.07);
+}
+
+.model-indicator {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent-blue);
+    margin-left: 5px;
+    vertical-align: middle;
+}
+
+/* ── Token dashboard cards ──────────────────────────────────────────────────── */
+
+.dashboard-card {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px;
+    margin-bottom: 16px;
+}
+
+.dashboard-card h3 {
+    font-size: 13px;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin: 0 0 16px;
+    font-weight: 500;
+}
+
+.dashboard-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.dashboard-stat {
+    background: var(--bg-tertiary);
+    border-radius: 6px;
+    padding: 12px 14px;
+}
+
+.dashboard-stat-label {
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+
+.dashboard-stat-value {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--text-primary);
+    font-family: monospace;
+}
+
+.dashboard-stat-sub {
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-top: 2px;
+}
+
+/* ── Phase bar rows in dashboard ────────────────────────────────────────────── */
+
+.phase-token-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+}
+
+.phase-token-row:last-child {
+    border-bottom: none;
+}
+
+.phase-token-row:hover {
+    background: var(--bg-tertiary);
+    border-radius: 4px;
+    padding-left: 6px;
+}
+
+.phase-token-name {
+    width: 200px;
+    flex-shrink: 0;
+    font-size: 13px;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.phase-token-name .phase-id-badge {
+    font-size: 10px;
+    color: var(--text-secondary);
+    font-family: monospace;
+    margin-right: 4px;
+}
+
+.phase-bar-track {
+    flex: 1;
+    height: 14px;
+    background: var(--bg-tertiary);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.phase-bar-fill {
+    height: 100%;
+    background: var(--accent-blue);
+    border-radius: 4px;
+    opacity: 0.65;
+    transition: width 0.4s ease;
+    min-width: 2px;
+}
+
+.phase-token-count {
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-family: monospace;
+    width: 70px;
+    text-align: right;
+    flex-shrink: 0;
+}
+
+.phase-status-icon {
+    flex-shrink: 0;
+    font-size: 12px;
+}
+
+/* ── SVG token history chart ────────────────────────────────────────────────── */
+
+.token-chart-container {
+    position: relative;
+    width: 100%;
+}
+
+.token-chart {
+    width: 100%;
+    height: 200px;
+    display: block;
+}
+
+.chart-line {
+    fill: none;
+    stroke: var(--accent-blue);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+.chart-area {
+    fill: rgba(88, 166, 255, 0.1);
+}
+
+.chart-point {
+    fill: var(--accent-blue);
+    cursor: pointer;
+    transition: r 0.1s ease;
+}
+
+.chart-point:hover {
+    fill: var(--accent-blue);
+}
+
+.chart-grid-line {
+    stroke: var(--border);
+    stroke-dasharray: 4 4;
+    opacity: 0.5;
+}
+
+.chart-axis-label {
+    fill: var(--text-secondary);
+    font-size: 10px;
+    font-family: monospace;
+}
+
+.chart-tooltip {
+    position: fixed;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 12px;
+    pointer-events: none;
+    z-index: 100;
+    display: none;
+    color: var(--text-primary);
+    min-width: 140px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+}
+
+/* ── Optimization tips ──────────────────────────────────────────────────────── */
+
+.tip-card {
+    display: flex;
+    gap: 10px;
+    padding: 10px 12px;
+    background: rgba(88, 166, 255, 0.05);
+    border: 1px solid rgba(88, 166, 255, 0.15);
+    border-radius: 8px;
+    margin-bottom: 8px;
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+}
+
+.tip-icon {
+    font-size: 16px;
+    flex-shrink: 0;
+    margin-top: 1px;
+}
+
+/* ── Phase card token badge (project detail) ────────────────────────────────── */
+
+.token-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 11px;
+    font-family: monospace;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+}
+
+.token-badge.ok       { color: var(--accent-green); border-color: rgba(63,185,80,0.3); }
+.token-badge.warning  { color: var(--accent-orange); border-color: rgba(240,136,62,0.3); }
+.token-badge.exceeded { color: var(--accent-red); border-color: rgba(248,81,73,0.3); }
+
+/* ── Project detail token summary bar ──────────────────────────────────────── */
+
+.project-token-bar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 8px 16px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin: 12px 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+    flex-wrap: wrap;
+}
+
+.project-token-bar .token-stat {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.project-token-bar .token-stat strong {
+    color: var(--text-primary);
+}
+
+.project-token-bar a {
+    margin-left: auto;
+    color: var(--accent-blue);
+    text-decoration: none;
+    font-size: 12px;
+}
+
+.project-token-bar a:hover {
+    text-decoration: underline;
+}
+
+/* ── Dashboard filter controls ──────────────────────────────────────────────── */
+
+.chart-controls {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.chart-controls select {
+    padding: 4px 8px;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-primary);
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.chart-controls label {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+/* ── Responsive ─────────────────────────────────────────────────────────────── */
+
+@media (max-width: 768px) {
+    .model-compare-table th,
+    .model-compare-table td {
+        padding: 6px 8px;
+        font-size: 12px;
+    }
+
+    .dashboard-stat-grid {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .phase-token-name {
+        width: 120px;
+    }
+}

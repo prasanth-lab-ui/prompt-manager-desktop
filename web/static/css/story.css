@@ -1,0 +1,299 @@
+/* ── Story Viewer Layout ─────────────────────────────────────────────────── */
+
+:root {
+  --story-topbar-h: 48px;
+  --story-statusbar-h: 36px;
+}
+
+.story-root {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font);
+}
+
+/* ── Top Bar ─────────────────────────────────────────────────────────────── */
+
+.story-topbar {
+  height: var(--story-topbar-h);
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  gap: 12px;
+  flex-shrink: 0;
+  z-index: 10;
+}
+
+.story-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.story-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.story-view-toggle {
+  display: flex;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.story-view-toggle a {
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: none;
+  transition: background 0.12s, color 0.12s;
+}
+
+.story-view-toggle a:hover { color: var(--text-primary); }
+
+.story-view-toggle a.active {
+  background: var(--accent-blue);
+  color: #fff;
+}
+
+/* ── Alert Banners ───────────────────────────────────────────────────────── */
+
+.story-alert {
+  padding: 8px 16px;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.story-alert-outdated {
+  background: rgba(210,118,45,0.1);
+  border-bottom: 1px solid rgba(210,118,45,0.2);
+  color: var(--accent-orange);
+}
+
+/* ── Two-Column Body ─────────────────────────────────────────────────────── */
+
+.story-body {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+/* Left: Story Editor */
+.story-editor-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.story-editor-header {
+  padding: 10px 16px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.story-textarea {
+  flex: 1;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.7;
+  padding: 20px 24px;
+  border: none;
+  resize: none;
+  outline: none;
+  overflow-y: auto;
+}
+
+.story-textarea::placeholder { color: var(--text-secondary); }
+
+/* Right: Prompt Reference */
+.story-prompt-panel {
+  width: 320px;
+  background: var(--bg-secondary);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.story-prompt-header {
+  padding: 10px 12px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.story-prompt-sections {
+  overflow-y: auto;
+  flex: 1;
+}
+
+.prompt-section-item {
+  border-bottom: 1px solid var(--border);
+}
+
+.prompt-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: background 0.12s, color 0.12s;
+}
+
+.prompt-section-toggle:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.prompt-section-arrow {
+  font-size: 9px;
+  transition: transform 0.15s;
+  flex-shrink: 0;
+}
+
+.prompt-section-arrow.open { transform: rotate(90deg); }
+
+.prompt-section-content {
+  padding: 8px 12px 12px 22px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-family: 'SF Mono', Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.6;
+  background: var(--bg-primary);
+  display: none;
+}
+
+.prompt-section-content.open { display: block; }
+
+/* ── Status Bar ──────────────────────────────────────────────────────────── */
+
+.story-statusbar {
+  height: var(--story-statusbar-h);
+  background: var(--bg-secondary);
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  gap: 8px;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.story-status-sep { color: var(--border); margin: 0 2px; }
+.story-status-spacer { flex: 1; }
+
+/* ── Story Badges (used in project_detail + editor) ────────────────────── */
+
+.story-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: default;
+}
+
+.story-badge-current {
+  background: rgba(63,185,80,0.15);
+  color: var(--accent-green);
+}
+
+.story-badge-outdated {
+  background: rgba(210,118,45,0.15);
+  color: var(--accent-orange);
+}
+
+.story-badge-none {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+
+/* ── Empty State ─────────────────────────────────────────────────────────── */
+
+.story-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 40px;
+}
+
+.story-empty-icon {
+  font-size: 40px;
+  opacity: 0.4;
+}
+
+.story-empty-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.story-empty-desc {
+  font-size: 14px;
+  color: var(--text-secondary);
+  text-align: center;
+  max-width: 320px;
+  line-height: 1.6;
+}
+
+.story-empty-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+/* ── API Key Modal ───────────────────────────────────────────────────────── */
+
+.api-key-hint {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+
+/* ── Responsive ──────────────────────────────────────────────────────────── */
+
+@media (max-width: 860px) {
+  .story-prompt-panel { display: none; }
+}

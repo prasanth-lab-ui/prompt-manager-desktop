@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Merge — {{ project.project_name }}</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <link rel="stylesheet" href="/static/css/merge.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+<body style="margin:0;padding:0;overflow:hidden;">
+
+<div class="merge-root" x-data="mergeApp()" x-init="init()">
+
+  <!-- ── Top Bar ──────────────────────────────────────────────────────────── -->
+  <header class="merge-topbar">
+    <div class="merge-topbar-left">
+      {% if phase_id %}
+        <a href="/project/{{ slug }}/phase/{{ phase_id }}/history" class="back-link">← History</a>
+      {% else %}
+        <a href="/project/{{ slug }}" class="back-link">← {{ project.project_name }}</a>
+      {% endif %}
+      <span class="topbar-divider">/</span>
+      <span class="merge-title">Merge Branches</span>
+      <template x-if="sourceBranch && targetBranch">
+        <div class="merge-direction">
+          <span class="merge-branch-tag source" x-text="sourceBranch"></span>
+          <span>→</span>
+          <span class="merge-branch-tag target" x-text="targetBranch"></span>
+        </div>
+      </template>
+    </div>
+    <div class="merge-topbar-right">
+      <button class="btn btn-ghost btn-sm"
+              x-show="mergeStarted && !mergeComplete"
+              @click="showAbortConfirm = true">
+        Abort Merge
+      </button>
+      <button class="btn btn-primary btn-sm"
+              x-show="mergeStarted && !mergeComplete"
+              :disabled="!canComplete || completing"
+              @click="completeMerge()">
+        <span x-show="!completing">Complete Merge</span>
+        <span x-show="completing">Merging…</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ── Info Bar ──────────────────────────────────────────────────────────── -->
+  <div class="merge-info-bar" x-show="mergeStarted">
+    <div class="merge-info-item">
+      <span x-show="conflictCount > 0">
+        Conflicts: <strong x-text="pendingCount"></strong> remaining of <span x-text="conflictCount"></span>
+      </span>
+      <span x-show="conflictCount === 0" style="color:var(--accent-green)">✓ No conflicts</span>
+    </div>
+    <span style="color:var(--border)">│</span>
+    <div class="merge-info-item">Auto-resolved: <strong x-text="autoResolvedCount"></strong></div>
+    <template x-if="preview && preview.stats">
+      <span style="color:var(--border)">│</span>
+    </template>
+    <template x-if="preview && preview.stats">
+      <div class="merge-info-item">
+        <span class="stat-add">+<span x-text="preview.stats.additions"></span></span>
+        <span class="stat-del">−<span x-text="preview.stats.deletions"></span></span>
+        <span class="stat-mod">~<span x-text="preview.stats.modifications"></span></span>
+      </div>
+    </template>
+    <div class="merge-info-item" x-show="phaseId">
+      Phase: <strong x-text="phaseName"></strong>
+    </div>
+  </div>
+
+  <!-- ── Error/Success Banners ──────────────────────────────────────────────── -->
+  <div class="merge-banner error" x-show="errorMsg" style="margin:8px 16px;flex-shrink:0">
+    ⚠ <span x-text="errorMsg"></span>
+  </div>
+  <div class="merge-banner success" x-show="mergeComplete" style="margin:8px 16px;flex-shrink:0">
+    ✓ Merge complete! <a :href="phaseId ? `/project/${slug}/phase/${phaseId}/edit` : `/project/${slug}`" class="btn btn-ghost btn-xs" style="margin-left:8px">Open Editor →</a>
+  </div>
+
+  <!-- ── Main scroll area ────────────────────────────────────────────────────── -->
+  <div class="merge-scroll" x-show="!loading">
+
+    <!-- Branch selection form (when no source given) -->
+    <div class="merge-branch-form" x-show="!mergeStarted && !loading">
+      <h2>Merge Branches</h2>
+      <div class="merge-branch-row">
+        <label>Source</label>
+        <select x-model="formSource">
+          <option value="">Select source branch…</option>
+          <template x-for="b in branches" :key="b.name">
+            <option :value="b.name" x-text="b.name + (b.is_current ? ' (current)' : '') + (b.commit_count ? ' · ' + b.commit_count + ' commits' : '')"></option>
+          </template>
+        </select>
+      </div>
+      <div class="merge-branch-row">
+        <label>Into</label>
+        <select x-model="formTarget">
+          <template x-for="b in branches" :key="b.name">
+            <option :value="b.name" x-text="b.name + (b.name === 'main' ? ' (default)' : '')"></option>
+          </template>
+        </select>
+      </div>
+      <div class="merge-direction-label" x-show="formSource && formTarget">
+        Merging: <strong x-text="formSource"></strong> → <strong x-text="formTarget"></strong>
+      </div>
+      <div style="text-align:center;margin-top:12px">
+        <button class="btn btn-primary" :disabled="!formSource || formSource === formTarget || previewing"
+                @click="loadPreview()">
+          <span x-show="!previewing">Preview Merge</span>
+          <span x-show="previewing">Loading…</span>
+        </button>
+      </div>
+      <div class="form-error" x-show="errorMsg" x-text="errorMsg"></div>
+    </div>
+
+    <!-- Clean merge view -->
+    <template x-if="mergeStarted && conflictCount === 0 && !mergeComplete">
+      <div class="clean-merge">
+        <div class="clean-merge-icon">✅</div>
+        <div class="clean-merge-title">Clean merge — no conflicts detected</div>
+        <div class="clean-merge-desc">
+          All changes from <strong x-text="sourceBranch"></strong> can be automatically merged into <strong x-text="targetBranch"></strong>.
+          <span x-show="preview && preview.is_fast_forward"> (Fast-forward)</span>
+        </div>
+        <template x-if="preview && preview.stats">
+          <div class="clean-merge-stats">
+            <span class="stat-add">+<span x-text="preview.stats.additions"></span> additions</span>
+            <span class="stat-del">−<span x-text="preview.stats.deletions"></span> deletions</span>
+            <span class="stat-mod">~<span x-text="preview.stats.modifications"></span> modifications</span>
+          </div>
+        </template>
+        <div class="commit-msg-group">
+          <label>Commit message</label>
+          <input type="text" x-model="commitMessage" placeholder="Merge branch message…" />
+        </div>
+      </div>
+    </template>
+
+    <!-- Conflict resolution view -->
+    <template x-if="mergeStarted && conflictCount > 0 && !mergeComplete">
+      <div>
+        <!-- Conflict navigator -->
+        <div class="conflict-nav">
+          <span class="conflict-nav-label"
+                x-text="'CONFLICT ' + (currentConflictIdx + 1) + ' of ' + conflictCount + (conflicts[currentConflictIdx] ? ': ' + conflicts[currentConflictIdx].section : '')">
+          </span>
+          <div class="conflict-pills">
+            <template x-for="(c, i) in conflicts" :key="c.id">
+              <span class="conflict-pill"
+                    :class="{ resolved: resolutions[c.id] !== undefined, pending: resolutions[c.id] === undefined, active: i === currentConflictIdx }"
+                    @click="goToConflict(i)"
+                    x-text="(resolutions[c.id] !== undefined ? '✅' : '⚠') + ' ' + (i + 1)">
+              </span>
+            </template>
+          </div>
+          <div class="conflict-nav-btns">
+            <button class="btn btn-ghost btn-xs" @click="prevConflict()" :disabled="currentConflictIdx === 0">← Prev</button>
+            <button class="btn btn-ghost btn-xs" @click="nextConflict()" :disabled="currentConflictIdx >= conflictCount - 1">Next →</button>
+          </div>
+        </div>
+
+        <!-- Three pane view -->
+        <div class="merge-panes" id="merge-panes">
+          <div class="merge-pane" id="pane-source">
+            <div class="merge-pane-header source">SOURCE (<span x-text="sourceBranch"></span>)</div>
+            <div id="pane-source-content"></div>
+          </div>
+          <div class="merge-pane" id="pane-base">
+            <div class="merge-pane-header base">BASE (common ancestor)</div>
+            <div id="pane-base-content"></div>
+          </div>
+          <div class="merge-pane" id="pane-target">
+            <div class="merge-pane-header target">TARGET (<span x-text="targetBranch"></span>)</div>
+            <div id="pane-target-content"></div>
+          </div>
+        </div>
+
+        <!-- Result panel -->
+        <div class="merge-result">
+          <div class="merge-result-header">
+            <span>RESULT (editable)</span>
+            <span x-show="resolutions[currentConflictId] !== undefined" class="resolved-badge">✅ Resolved</span>
+          </div>
+          <textarea id="result-textarea"
+                    x-model="currentResolutionText"
+                    @input="onResultInput()"
+                    placeholder="Edit the merged result here…"
+                    rows="10"></textarea>
+          <div class="merge-actions">
+            <button class="merge-action-btn accept-source" @click="acceptSource()">Accept Source</button>
+            <button class="merge-action-btn accept-target" @click="acceptTarget()">Accept Target</button>
+            <button class="merge-action-btn accept-both" @click="acceptBoth()">Accept Both</button>
+            <button class="merge-action-btn" @click="clearResult()">Manual Edit</button>
+            <div style="flex:1"></div>
+            <div class="commit-msg-group" style="flex-direction:row;align-items:center;gap:8px;margin:0">
+              <label style="white-space:nowrap;font-size:11px">Commit msg:</label>
+              <input type="text" x-model="commitMessage"
+                     style="padding:4px 8px;background:var(--bg-tertiary);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);font-family:var(--font);font-size:12px;width:220px;outline:none"
+                     placeholder="Merge branch message…" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </template>
+
+  </div><!-- /merge-scroll -->
+
+  <!-- Loading indicator -->
+  <div x-show="loading" style="display:flex;align-items:center;justify-content:center;flex:1;font-size:14px;color:var(--text-secondary)">
+    Loading…
+  </div>
+
+  <!-- ── Abort Confirm Modal ─────────────────────────────────────────────── -->
+  <div class="modal-backdrop" x-show="showAbortConfirm" x-transition @click.self="showAbortConfirm = false">
+    <div class="modal" @click.stop>
+      <div class="modal-header">
+        <h2>Abort Merge?</h2>
+        <button class="modal-close" @click="showAbortConfirm = false">✕</button>
+      </div>
+      <p style="font-size:13px;color:var(--text-secondary);margin:0 0 16px">
+        All conflict resolutions will be discarded.
+      </p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" @click="showAbortConfirm = false">Cancel</button>
+        <button class="btn btn-primary" @click="abortMerge()">Abort Merge</button>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /merge-root -->
+
+<script>
+  const SLUG         = {{ slug | tojson }};
+  const PHASE_ID     = {{ phase_id | tojson }};
+  const PHASE_NAME   = {{ (phase.name if phase else '') | tojson }};
+  const SOURCE_BRANCH = {{ source_branch | tojson }};
+  const TARGET_BRANCH = {{ target_branch | tojson }};
+  const INIT_PREVIEW  = {{ (preview | tojson) if preview else 'null' }};
+  const INIT_BRANCHES = {{ branches | tojson }};
+</script>
+<script src="/static/js/merge.js"></script>
+</body>
+</html>

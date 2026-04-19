@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ phase.name }} — Prompt Editor</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <link rel="stylesheet" href="/static/css/editor.css" />
+  <link rel="stylesheet" href="/static/css/story.css" />
+  <link rel="stylesheet" href="/static/css/token.css" />
+  <link rel="stylesheet" href="/static/css/review.css" />
+  <link rel="stylesheet" href="/static/css/handoff.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+<body style="margin:0;padding:0;overflow:hidden;">
+
+<div class="editor-root" x-data="editorApp()" x-init="init()">
+
+  <!-- ── Top Bar ─────────────────────────────────────────────────────── -->
+  <header class="editor-topbar">
+    <div class="topbar-left">
+      <a href="/project/{{ slug }}" class="back-link">← {{ project.project_name }}</a>
+      <span class="topbar-divider">/</span>
+      <span class="topbar-phase">{{ phase.id }}: {{ phase.name }}</span>
+      <span class="badge" :class="'badge-' + phaseStatus"
+            x-text="phaseStatus.replace('_',' ')">{{ phase.status }}</span>
+    </div>
+    <div class="topbar-right">
+      <!-- Template selector (only when prompt is nearly empty) -->
+      <select class="template-select"
+              x-show="isEmpty && phaseStatus !== 'locked'"
+              @change="applyTemplate($event.target.value); $event.target.value = ''">
+        <option value="">Choose template…</option>
+        <option value="screen">Screen</option>
+        <option value="feature">Feature</option>
+        <option value="architecture">Architecture</option>
+        <option value="api">API</option>
+        <option value="custom">Custom</option>
+      </select>
+
+      <!-- Story view toggle -->
+      <div class="story-view-toggle" style="margin-right:4px">
+        <a href="/project/{{ slug }}/phase/{{ phase_id }}/edit" class="active">Prompt</a>
+        <a href="/project/{{ slug }}/phase/{{ phase_id }}/story">Story</a>
+      </div>
+
+      <button class="btn btn-ghost btn-sm"
+              @click="injectContext()"
+              :disabled="isLocked"
+              title="Ctrl+Shift+I — Inject project context into Context section">
+        ⬡ Context
+      </button>
+
+      <!-- Save button group (hidden when locked) -->
+      <div class="save-btn-group" x-show="!isLocked">
+        <button class="btn btn-primary btn-sm" @click="saveOnly()" :disabled="saving">
+          <span x-show="!saving">Save</span>
+          <span x-show="saving">Saving…</span>
+        </button>
+        <div x-data="{ open: false }" class="save-dropdown-wrap">
+          <button class="btn btn-primary btn-sm btn-icon" @click="open = !open" :disabled="saving">▾</button>
+          <div class="dropdown-menu" x-show="open" @click.away="open = false">
+            <button @click="saveOnly(); open = false">Save only</button>
+            <button @click="openCommitModal(); open = false">Save &amp; Commit</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Handoff button -->
+      <button class="btn btn-ghost btn-sm" x-show="!isLocked"
+              @click="showQuickHandoff = true"
+              title="Generate agent handoff / resumable prompt"
+              style="display:flex;align-items:center;gap:4px">
+        🔄 Handoff
+      </button>
+
+      <!-- Review with AI button group (hidden when locked or empty) -->
+      <div class="save-btn-group" x-show="!isLocked && !isEmpty" style="position:relative">
+        <button class="btn btn-ghost btn-sm"
+                @click="reviewDropdownOpen = !reviewDropdownOpen; $event.stopPropagation()"
+                :disabled="saving || reviewLoading"
+                style="display:flex;align-items:center;gap:4px">
+          <span>✦ Review</span>
+          <span style="font-size:9px;opacity:.7">▾</span>
+        </button>
+        <div class="review-dropdown-menu" x-show="reviewDropdownOpen"
+             @click.away="reviewDropdownOpen = false">
+          <div class="review-dropdown-item" @click="openReviewModal('enhance'); reviewDropdownOpen = false">
+            <div class="review-dropdown-item-title">🔧 Enhance</div>
+            <div class="review-dropdown-item-desc">Add edge cases, error handling</div>
+          </div>
+          <div class="review-dropdown-item" @click="openReviewModal('optimize'); reviewDropdownOpen = false">
+            <div class="review-dropdown-item-title">⚡ Optimize</div>
+            <div class="review-dropdown-item-desc">Reduce tokens, keep meaning</div>
+          </div>
+          <div class="review-dropdown-item" @click="openReviewModal('detail-ui'); reviewDropdownOpen = false">
+            <div class="review-dropdown-item-title">🎨 Detail UI</div>
+            <div class="review-dropdown-item-desc">Expand colors, spacing, states</div>
+          </div>
+          <div class="review-dropdown-divider"></div>
+          <div class="review-dropdown-item"
+               @click="activeTab = 'review'; loadReviewHistory(); reviewDropdownOpen = false">
+            <div class="review-dropdown-item-title">📋 Review History</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── Version Info Bar ─────────────────────────────────────────────── -->
+  <div class="version-bar" x-show="!isLocked">
+    <div class="vbar-left">
+      <!-- Branch switcher -->
+      <span class="vbar-item" style="position:relative">
+        <span class="vbar-label">Branch:</span>
+        <button class="branch-switcher-btn"
+                @click="branchDropdownOpen = !branchDropdownOpen; $event.stopPropagation()"
+                style="background:none;border:none;padding:0;cursor:pointer;display:flex;align-items:center;gap:3px;color:var(--accent-blue);font-family:monospace;font-size:11px">
+          <span x-text="currentBranch"></span>
+          <span style="font-size:9px;color:var(--text-secondary)">▾</span>
+        </button>
+        <div x-show="branchDropdownOpen" @click.away="branchDropdownOpen = false"
+             style="position:absolute;top:100%;left:0;z-index:50;min-width:240px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.4);padding:4px 0;margin-top:4px">
+          <template x-for="b in editorBranches" :key="b.name">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:5px 10px;cursor:pointer;font-size:12px"
+                 @click="switchBranch(b.name)"
+                 :style="b.is_current ? 'background:var(--bg-tertiary)' : ''"
+                 onmouseover="if(!this.dataset.cur)this.style.background='var(--bg-tertiary)'"
+                 onmouseout="if(!this.dataset.cur)this.style.background=''"
+                 :data-cur="b.is_current">
+              <span :style="b.is_current ? 'color:var(--accent-blue)' : ''" x-text="(b.is_current ? '● ' : '○ ') + b.name" style="font-family:monospace"></span>
+              <span style="font-size:10px;color:var(--text-secondary)" x-text="b.commit_count + ' commits'"></span>
+            </div>
+          </template>
+          <div style="border-top:1px solid var(--border);margin:4px 0"></div>
+          <div x-show="!showNewBranchInline"
+               style="padding:5px 10px;cursor:pointer;font-size:11px;color:var(--accent-blue)"
+               @click="showNewBranchInline = true; $nextTick(() => $el.parentElement.querySelector('.new-branch-input')?.focus())">
+            + New Branch
+          </div>
+          <div x-show="showNewBranchInline" style="padding:6px 10px;display:flex;flex-direction:column;gap:5px">
+            <input class="new-branch-input" type="text" x-model="newBranchName"
+                   placeholder="branch-name"
+                   @keydown.enter="createEditorBranch()"
+                   @keydown.esc="showNewBranchInline = false"
+                   style="padding:4px 7px;background:var(--bg-primary);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);font-family:monospace;font-size:11px;outline:none;width:100%;box-sizing:border-box" />
+            <div style="display:flex;gap:4px">
+              <button class="btn btn-primary btn-xs" @click="createEditorBranch()" :disabled="!newBranchName.trim()">Create</button>
+              <button class="btn btn-ghost btn-xs" @click="showNewBranchInline = false; newBranchName = ''">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </span>
+      <span class="vbar-sep">│</span>
+      <span class="vbar-item">
+        <span class="vbar-label">HEAD:</span>
+        <a class="commit-hash" style="font-size:11px;text-decoration:none"
+           :href="headHash ? `/project/${slug}/phase/${phaseId}/history` : '#'"
+           x-text="headHash ? headHash : 'no commits'"></a>
+        <span class="vbar-msg" x-show="headMessage" x-text="headMessage"></span>
+      </span>
+      <span class="vbar-sep">│</span>
+      <span class="vbar-item">
+        <a :href="`/project/${slug}/phase/${phaseId}/history`"
+           style="font-size:11px;color:var(--text-secondary);text-decoration:none"
+           x-text="commitCount + ' commit' + (commitCount !== 1 ? 's' : '')"></a>
+      </span>
+    </div>
+    <div class="vbar-right">
+      <span class="vbar-commit-status"
+            :class="isUncommitted ? 'vbar-dirty' : 'vbar-clean'"
+            x-text="isUncommitted ? '⚠ Uncommitted changes' : '✓ All committed'"></span>
+    </div>
+  </div>
+
+  <!-- ── Merge in progress banner ─────────────────────────────────────── -->
+  <div x-show="mergeInProgress && !isLocked"
+       style="padding:6px 16px;background:rgba(240,136,62,0.1);border-bottom:1px solid rgba(240,136,62,0.2);display:flex;align-items:center;gap:8px;font-size:12px;flex-shrink:0">
+    <span>⚠ Merge in progress: <strong x-text="mergeState.source_branch"></strong> → <strong x-text="mergeState.target_branch"></strong></span>
+    <a :href="`/project/${slug}/phase/${phaseId}/merge?source=${mergeState.source_branch}&target=${mergeState.target_branch}`"
+       class="btn btn-ghost btn-xs">Resume Merge</a>
+    <button class="btn btn-ghost btn-xs" @click="abortEditorMerge()">Abort</button>
+  </div>
+
+  <!-- ── Alert Banners ──────────────────────────────────────────────── -->
+  <div class="alert-banner alert-locked" x-show="isLocked">
+    🔒 This phase is locked. Complete required phases to unlock editing.
+  </div>
+  <div class="alert-banner alert-completed" x-show="isCompleted && !isLocked">
+    ✅ Phase completed.
+    <button class="btn btn-ghost btn-xs" @click="reopenPhase()">Reopen for editing</button>
+  </div>
+  <div class="alert-banner" style="background:rgba(248,81,73,0.08);border-bottom:1px solid rgba(248,81,73,0.2);color:var(--accent-red)"
+       x-show="saveError">
+    ⚠ <span x-text="saveError"></span>
+  </div>
+
+  <!-- ── Three-Column Body ──────────────────────────────────────────── -->
+  <div class="editor-body" :class="{ 'is-locked': isLocked }">
+
+    <!-- Left: Section Navigator -->
+    <aside class="section-panel">
+      <div class="section-panel-header">Sections</div>
+      <div id="section-nav" class="section-nav-list">
+        <div style="padding:8px 12px;font-size:11px;color:var(--text-secondary)">Loading…</div>
+      </div>
+    </aside>
+
+    <!-- Center: Editor -->
+    <div class="editor-panel">
+      <div class="editor-wrapper" id="editor-wrapper">
+        <div class="line-numbers" id="line-numbers">1</div>
+        <textarea
+          id="editor-textarea"
+          class="editor-textarea"
+          spellcheck="false"
+          :readonly="isLocked"
+          placeholder="Start writing your prompt…"
+        ></textarea>
+      </div>
+    </div>
+
+    <!-- Right: Preview + Colors -->
+    <div class="preview-panel">
+      <div class="preview-tab-bar">
+        <button class="preview-tab" :class="{ active: activeTab === 'preview' }"
+                @click="activeTab = 'preview'">Preview</button>
+        <button class="preview-tab" :class="{ active: activeTab === 'colors' }"
+                @click="activeTab = 'colors'">
+          Colors
+          <span class="color-badge" x-show="colorCount > 0" x-text="colorCount"></span>
+        </button>
+        <button class="preview-tab" :class="{ active: activeTab === 'history' }"
+                @click="activeTab = 'history'; loadQuickHistory()">
+          History
+        </button>
+        <button class="preview-tab" :class="{ active: activeTab === 'tokens' }"
+                @click="activeTab = 'tokens'; loadFullTokenCount()">
+          Tokens
+        </button>
+        <button class="preview-tab" :class="{ active: activeTab === 'review' }"
+                @click="activeTab = 'review'; loadReviewHistory()"
+                x-show="!isLocked">
+          Review
+        </button>
+      </div>
+
+      <div id="preview-content" class="preview-content" x-show="activeTab === 'preview'">
+        <p style="color:var(--text-secondary);font-size:13px">Start typing to see preview…</p>
+      </div>
+
+      <div class="history-quick-panel" x-show="activeTab === 'history'">
+        <div id="quick-history-list" class="quick-history-list">
+          <div style="padding:12px;font-size:12px;color:var(--text-secondary)">Loading…</div>
+        </div>
+        <a :href="`/project/${slug}/phase/${phaseId}/history`"
+           class="quick-history-more">View all →</a>
+      </div>
+
+      <div class="colors-content" x-show="activeTab === 'colors'">
+        <div id="color-swatches" class="swatches-grid"></div>
+        <div class="no-colors" x-show="colorCount === 0">
+          No hex colors found in UI Details section.
+          <br>Add lines like:
+          <code>- Primary: #6200EE</code>
+        </div>
+      </div>
+
+      <!-- ── Tokens tab ─────────────────────────────────────────────────── -->
+      <div class="token-panel-wrap" x-show="activeTab === 'tokens'">
+
+        <!-- Model selector -->
+        <div class="token-panel-row">
+          <span class="token-label">Model:</span>
+          <select id="model-selector" class="model-selector"
+                  onchange="onTokenModelChange(this.value)">
+            <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
+            <option value="claude-opus-4-6">Claude Opus 4.6</option>
+            <option value="claude-haiku-4-5">Claude Haiku 4.5</option>
+          </select>
+        </div>
+
+        <!-- Progress bar -->
+        <div class="token-progress">
+          <div id="token-progress-fill" class="token-progress-fill ok" style="width:0%"></div>
+        </div>
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:8px">
+          <span id="token-total-display">0</span> / <span id="token-limit-display">200,000</span> tokens
+          <span style="opacity:.6"> (estimated)</span>
+        </div>
+
+        <!-- Budget banner -->
+        <div id="budget-banner" class="budget-warning" style="display:none;margin-bottom:8px"></div>
+
+        <!-- Breakdown rows -->
+        <div class="token-breakdown">
+          <div class="token-row">
+            <span>Prompt only</span>
+            <span id="token-prompt-count">0 tk</span>
+          </div>
+          <div class="token-row">
+            <span>+ Context</span>
+            <span id="token-context-count">0 tk</span>
+          </div>
+          <div class="token-row">
+            <span>+ Dependencies</span>
+            <span id="token-deps-count">0 tk</span>
+          </div>
+          <div class="token-row total">
+            <span>Total to agent</span>
+            <span id="token-total-count">0 tk</span>
+          </div>
+        </div>
+
+        <!-- Cost -->
+        <div class="token-cost" id="token-cost">$0.000000 (₹0.0000)</div>
+
+        <!-- Action buttons -->
+        <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
+          <button class="btn btn-ghost btn-sm" onclick="toggleSectionBreakdown()">Section Breakdown</button>
+          <button class="btn btn-ghost btn-sm" onclick="showModelCompareModal()">Compare Models</button>
+          <a href="/project/{{ slug }}/tokens" class="btn btn-ghost btn-sm"
+             style="text-decoration:none" target="_blank">Dashboard ↗</a>
+        </div>
+
+        <!-- Section breakdown (collapsible) -->
+        <div id="section-breakdown-wrap" style="display:none;margin-top:12px">
+          <div id="section-breakdown"></div>
+          <div id="section-tip" class="tip-card" style="display:none;margin-top:8px"></div>
+        </div>
+
+      </div>
+
+      <!-- ── Review history tab ──────────────────────────────────────────── -->
+      <div x-show="activeTab === 'review'" style="display:flex;flex-direction:column;height:100%;overflow:hidden">
+        <div style="flex:1;overflow-y:auto">
+          <template x-if="reviewHistoryItems.length === 0">
+            <div style="padding:16px;font-size:12px;color:var(--text-secondary);text-align:center">
+              No reviews yet. Use the ✦ Review button to improve this prompt with AI.
+            </div>
+          </template>
+          <template x-for="item in reviewHistoryItems" :key="item.id">
+            <div class="review-history-item">
+              <span class="review-history-action"
+                    x-text="{ enhance: '🔧', optimize: '⚡', detail_ui: '🎨' }[item.action] || '✦'"></span>
+              <span style="flex:1;font-size:12px;color:var(--text-primary)"
+                    x-text="{ enhance: 'Enhance', optimize: 'Optimize', detail_ui: 'Detail UI' }[item.action] || item.action"></span>
+              <span class="review-history-time" x-text="formatReviewTime(item.created_at)"></span>
+              <span class="review-history-cost" x-text="'₹' + (item.cost_usd * 84).toFixed(2)"></span>
+              <span class="review-history-status"
+                    x-text="item.accepted === 1 ? '✅' : item.accepted === 0 ? '❌' : '⏳'"></span>
+            </div>
+          </template>
+        </div>
+        <div class="review-history-total" x-show="reviewHistoryItems.length > 0">
+          Total cost: ₹<span x-text="reviewTotalCostInr"></span>
+        </div>
+        <div style="padding:8px 12px;border-top:1px solid var(--border)">
+          <button class="btn btn-ghost btn-xs" style="width:100%"
+                  @click="openReviewModal('enhance')" :disabled="isEmpty">
+            ✦ Start New Review
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+  </div>
+
+  <!-- ── Model Comparison Modal ──────────────────────────────────────────── -->
+  <div id="model-compare-modal" class="modal-backdrop"
+       style="display:none;align-items:center;justify-content:center"
+       onclick="if(event.target===this)closeModelCompareModal()">
+    <div class="modal" style="max-width:520px;width:100%" @click.stop>
+      <div class="modal-header">
+        <h2>Model Comparison</h2>
+        <button class="modal-close" onclick="closeModelCompareModal()">✕</button>
+      </div>
+      <div style="padding:0 20px 4px">
+        <p style="font-size:13px;color:var(--text-secondary);margin:0 0 12px">
+          Current prompt: <strong id="compare-token-count">0</strong> tokens
+        </p>
+        <div id="model-compare-table-wrap"></div>
+        <div id="model-compare-tip" class="tip-card" style="display:none;margin-top:12px"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="closeModelCompareModal()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- chart tooltip -->
+  <div id="chart-tooltip" class="chart-tooltip"></div>
+
+  <!-- ── Status Bar ──────────────────────────────────────────────────── -->
+  <footer class="editor-statusbar">
+    <span id="word-count-el" class="status-item">0 words</span>
+    <span class="status-sep">·</span>
+    <span id="section-count-el" class="status-item">0 sections</span>
+    <span class="status-sep">·</span>
+    <span class="status-item" x-text="lastSavedText"></span>
+    <span class="status-sep">·</span>
+    <span class="status-item" :class="'status-' + phaseStatus"
+          x-text="phaseStatus.replace('_',' ')"></span>
+    <span class="status-dirty" x-show="isDirty" title="Unsaved changes">●</span>
+    <span class="status-spacer"></span>
+    <span class="status-item" style="opacity:.5">Ctrl+S save · Ctrl+Shift+S commit · Ctrl+B bold · Tab indent</span>
+  </footer>
+
+  <!-- ── Review Config Modal ──────────────────────────────────────────── -->
+  <div class="modal-backdrop" x-show="reviewModal" x-transition @click.self="reviewModal = false">
+    <div class="modal" @click.stop style="max-width:440px">
+      <div class="modal-header">
+        <h2 x-text="{ enhance: '🔧 Enhance Prompt', optimize: '⚡ Optimize Prompt', 'detail-ui': '🎨 Detail UI' }[reviewAction] || 'Review with AI'"></h2>
+        <button class="modal-close" @click="reviewModal = false">✕</button>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Additional instructions <span style="opacity:.5">(optional)</span></label>
+        <textarea class="form-input" rows="3" x-model="reviewInstructions"
+                  :placeholder="reviewInstructionsPlaceholder()"
+                  style="resize:vertical;min-height:64px"></textarea>
+      </div>
+      <template x-if="reviewAction === 'optimize'">
+        <div class="form-group">
+          <label class="form-label">Target reduction % <span style="opacity:.5">(optional)</span></label>
+          <input class="form-input" type="number" min="5" max="60" x-model="reviewTargetReduction"
+                 placeholder="e.g. 20" style="width:80px" />
+        </div>
+      </template>
+      <template x-if="reviewAction === 'detail-ui'">
+        <div class="form-group">
+          <label class="form-label">Design framework / platform <span style="opacity:.5">(optional)</span></label>
+          <input class="form-input" type="text" x-model="reviewDesignFramework"
+                 placeholder="e.g. Material 3, Tailwind, Flutter" />
+        </div>
+      </template>
+      <div class="review-modal-cost-est" x-show="reviewCostEstimate">
+        Estimated cost: ₹<span x-text="reviewCostEstimate"></span> · Model: Claude Sonnet 4.6
+      </div>
+      <div class="form-group" x-show="!reviewApiKey">
+        <label class="form-label">Claude API Key</label>
+        <input class="form-input" type="password" x-model="reviewApiKeyInput"
+               placeholder="sk-ant-…"
+               @keydown.enter="startReview()" />
+        <div style="font-size:11px;color:var(--text-secondary);margin-top:4px">
+          Stored in browser only, never sent to our server.
+        </div>
+      </div>
+      <div class="form-error" x-show="reviewError" x-text="reviewError"></div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" @click="reviewModal = false">Cancel</button>
+        <button class="btn btn-primary" @click="startReview()"
+                :disabled="!reviewApiKey && !reviewApiKeyInput.trim()">
+          <span x-text="{ enhance: 'Enhance', optimize: 'Optimize', 'detail-ui': 'Detail UI' }[reviewAction] || 'Review'"></span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Review Loading Modal ───────────────────────────────────────────── -->
+  <div class="modal-backdrop" x-show="reviewLoading" x-transition>
+    <div class="modal" @click.stop style="max-width:380px;text-align:center">
+      <div style="padding:32px 24px">
+        <div class="review-loading-spinner" style="margin:0 auto 16px"></div>
+        <div style="font-size:14px;margin-bottom:8px"
+             x-text="{ enhance: '🔧 Enhancing prompt…', optimize: '⚡ Optimizing prompt…', 'detail-ui': '🎨 Detailing UI…' }[reviewAction] || 'Reviewing…'"></div>
+        <div class="review-progress-bar"><div class="review-progress-fill"></div></div>
+        <div style="font-size:12px;color:var(--text-secondary)">This typically takes 15–45 seconds.</div>
+        <button class="btn btn-ghost btn-sm" style="margin-top:16px"
+                @click="cancelReview()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Commit Modal ─────────────────────────────────────────────────── -->
+  <div class="modal-backdrop" x-show="commitModal" x-transition @click.self="commitModal = false">
+    <div class="modal" @click.stop>
+      <div class="modal-header">
+        <h2>Save &amp; Commit</h2>
+        <button class="modal-close" @click="commitModal = false">✕</button>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Commit Message</label>
+        <input class="form-input" type="text" x-model="commitMessage"
+               placeholder="e.g. Added color palette and layout details"
+               @keydown.enter="saveWithCommit()" />
+      </div>
+      <div class="form-error" x-show="saveError" x-text="saveError"></div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" @click="commitModal = false">Cancel</button>
+        <button class="btn btn-primary" @click="saveWithCommit()" :disabled="saving">
+          <span x-show="!saving" x-cloak>Commit</span>
+          <span x-show="saving" x-cloak>Saving…</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Quick Handoff Modal ───────────────────────────────────────────────── -->
+<div x-show="showQuickHandoff"
+     x-data="{ task: '', loading: false, async go(full) {
+       this.loading = true;
+       try {
+         const r = await fetch('/api/projects/' + slug + '/handoff', {
+           method: 'POST',
+           headers: {'Content-Type': 'application/json'},
+           body: JSON.stringify({
+             trigger_reason: 'token_limit',
+             active_phase_id: phaseId,
+             active_task: this.task || null,
+             model: 'claude-sonnet-4-6',
+           }),
+         });
+         const data = await r.json();
+         if (!r.ok) throw new Error(data.detail || 'Failed');
+         if (full) {
+           window.location.href = '/project/' + slug + '/handoff/' + data.handoff_id;
+         } else {
+           const prompt = data.resumable_full?.prompt || '';
+           await navigator.clipboard.writeText(prompt);
+           showQuickHandoff = false;
+           const el = document.createElement('div');
+           el.className = 'handoff-toast success';
+           el.textContent = '✓ Resumable prompt copied! Paste into your new agent.';
+           document.body.appendChild(el);
+           setTimeout(() => el.remove(), 3500);
+         }
+       } catch(e) { alert('Error: ' + e.message); }
+       finally { this.loading = false; }
+     }}"
+     class="quick-handoff-modal"
+     @keydown.escape.window="showQuickHandoff = false">
+  <div class="quick-handoff-box" @click.stop>
+    <h3>Quick Handoff — {{ phase.id }}: {{ phase.name }}</h3>
+    <div class="quick-handoff-meta">
+      <span>Active phase: <strong>{{ phase.id }}: {{ phase.name }}</strong></span>
+      <span>Branch: <span x-text="currentBranch" style="font-family:monospace;color:var(--accent-blue)"></span></span>
+    </div>
+    <div style="font-size:13px;color:var(--text-primary);margin-bottom:8px">What were you working on?</div>
+    <textarea x-model="task"
+              placeholder="e.g. Implementing pulse animation for the home screen…"
+              @keydown.enter.meta.prevent="go(false)"
+              @keydown.enter.ctrl.prevent="go(false)"></textarea>
+    <div x-show="isDirty" class="handoff-warn" style="margin-bottom:14px">
+      ⚠ You have unsaved changes. Consider committing first so the handoff captures your latest work.
+    </div>
+    <div class="quick-handoff-actions">
+      <button class="btn btn-ghost btn-sm" @click="showQuickHandoff = false">Cancel</button>
+      <button class="btn btn-ghost btn-sm" @click="go(true)" :disabled="loading">Full Handoff Page</button>
+      <button class="btn btn-primary btn-sm" @click="go(false)" :disabled="loading">
+        <span x-show="!loading">Generate &amp; Copy Resumable</span>
+        <span x-show="loading">Generating…</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Inject server-side data for editor.js -->
+<script>
+  const SLUG        = {{ slug | tojson }};
+  const PHASE_ID    = {{ phase_id | tojson }};
+  const PHASE_NAME  = {{ phase.name | tojson }};
+  const PHASE_STATUS_INIT = {{ phase.status | tojson }};
+  const PROMPT_RAW  = {{ prompt.raw | tojson }};
+</script>
+<script src="/static/js/editor.js"></script>
+<script src="/static/js/token.js"></script>
+<script src="/static/js/review.js"></script>
+<script src="/static/js/handoff.js"></script>
+</body>
+</html>

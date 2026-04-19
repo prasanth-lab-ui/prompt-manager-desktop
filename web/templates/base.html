@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}Prompt Manager{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+</head>
+<body>
+  <div class="layout">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <a href="/" class="app-title">
+          <span class="app-icon">⬡</span>
+          Prompt Manager
+        </a>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-label">Projects</div>
+        <nav class="project-nav" id="project-nav"
+             hx-get="/api/projects"
+             hx-trigger="load"
+             hx-target="#project-nav"
+             hx-swap="innerHTML">
+          <div class="loading-dots">Loading...</div>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <a href="/" class="btn btn-primary btn-sm" id="new-project-btn"
+           onclick="window.__openNewProject && window.__openNewProject()">
+          + New Project
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main -->
+    <main class="main-content">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <script src="/static/js/app.js"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

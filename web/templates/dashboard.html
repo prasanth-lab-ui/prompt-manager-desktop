@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Prompt Manager{% endblock %}
+
+{% block content %}
+<div x-data="dashboard()" x-init="init()">
+
+  <!-- Header -->
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Projects</h1>
+      <p class="page-subtitle">Manage your prompt engineering projects</p>
+    </div>
+    <button class="btn btn-primary" @click="openModal = true">+ New Project</button>
+  </div>
+
+  <!-- Project Grid -->
+  <div class="project-grid" id="project-grid">
+    {% if projects %}
+      {% for p in projects %}
+      <a href="/project/{{ p.slug }}" class="project-card">
+        <div class="project-card-header">
+          <h3 class="project-card-title">{{ p.name }}</h3>
+          <span class="project-card-date">{{ p.created_at[:10] if p.created_at else '' }}</span>
+        </div>
+        <p class="project-card-desc">{{ p.description }}</p>
+        <div class="project-card-footer">
+          <div class="progress-wrap">
+            <div class="progress-bar">
+              <div class="progress-fill"
+                   style="width: {{ ((p.completed_phases / p.phase_count * 100) | int) if p.phase_count else 0 }}%">
+              </div>
+            </div>
+            <span class="progress-label">{{ p.completed_phases }}/{{ p.phase_count }} phases</span>
+          </div>
+        </div>
+      </a>
+      {% endfor %}
+    {% else %}
+      <div class="empty-state" id="empty-state">
+        <div class="empty-icon">📁</div>
+        <h2>No projects yet</h2>
+        <p>Create your first project to start managing prompts</p>
+        <button class="btn btn-primary" @click="openModal = true">Create Project</button>
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- Create Project Modal -->
+  <div class="modal-backdrop" x-show="openModal" x-transition @click.self="openModal = false">
+    <div class="modal" @click.stop>
+      <div class="modal-header">
+        <h2>New Project</h2>
+        <button class="modal-close" @click="openModal = false">✕</button>
+      </div>
+
+      <form @submit.prevent="createProject">
+        <div class="form-group">
+          <label class="form-label">Project Name</label>
+          <input class="form-input" type="text" x-model="form.name"
+                 placeholder="e.g. My App" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Description</label>
+          <textarea class="form-input form-textarea" x-model="form.description"
+                    placeholder="Brief project description" rows="3"></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Tech Stack</label>
+          <input class="form-input" type="text" x-model="form.tech_stack_raw"
+                 placeholder="Kotlin, Jetpack Compose, Material3" />
+          <span class="form-hint">Comma separated</span>
+        </div>
+
+        <div class="form-error" x-show="error" x-text="error"></div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" @click="openModal = false">Cancel</button>
+          <button type="submit" class="btn btn-primary" :disabled="loading">
+            <span x-show="!loading">Create Project</span>
+            <span x-show="loading">Creating…</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function dashboard() {
+  return {
+    openModal: false,
+    loading: false,
+    error: '',
+    form: { name: '', description: '', tech_stack_raw: '' },
+
+    init() {
+      window.__openNewProject = () => { this.openModal = true; };
+    },
+
+    async createProject() {
+      this.error = '';
+      this.loading = true;
+      try {
+        const tech_stack = this.form.tech_stack_raw
+          .split(',').map(s => s.trim()).filter(Boolean);
+
+        const res = await fetch('/api/projects', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: this.form.name,
+            description: this.form.description,
+            tech_stack,
+          }),
+        });
+
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.detail || 'Failed to create project');
+        }
+
+        const proj = await res.json();
+        const slug = proj.project_name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+        window.location.href = `/project/${slug}`;
+      } catch (e) {
+        this.error = e.message;
+      } finally {
+        this.loading = false;
+      }
+    },
+  };
+}
+</script>
+{% endblock %}

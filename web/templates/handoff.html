@@ -1,0 +1,377 @@
+{% extends "base.html" %}
+{% block title %}Handoff — {{ project.project_name }}{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="/static/css/handoff.css" />
+
+<div x-data="handoffApp('{{ slug }}', {{ handoff_id | default(0) }})"
+     x-init="init()">
+
+  <!-- Page Header -->
+  <div class="page-header" style="margin-bottom:20px">
+    <div>
+      <div class="breadcrumb">
+        <a href="/">Projects</a> /
+        <a href="/project/{{ slug }}">{{ project.project_name }}</a> /
+        <span x-text="view === 'sessions' ? 'Agent Sessions' : 'Handoff'">Handoff</span>
+      </div>
+      <h1 class="page-title" style="font-size:20px;margin-bottom:4px">
+        <span x-show="view === 'create'">Generate Agent Handoff</span>
+        <span x-show="view === 'preview'">Handoff Preview</span>
+        <span x-show="view === 'result'">
+          Handoff
+          <span x-show="handoffId" style="font-family:monospace;font-size:14px;color:var(--text-secondary)"
+                x-text="handoffId ? '#' + handoffId : ''"></span>
+        </span>
+        <span x-show="view === 'sessions'">Agent Sessions</span>
+      </h1>
+      <p class="page-subtitle" style="font-size:12px">
+        <span x-show="view !== 'sessions'">Generate transition documents and resumable prompts for agent continuity.</span>
+        <span x-show="view === 'sessions'">Timeline of agent sessions on this project.</span>
+      </p>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="btn btn-ghost btn-sm" @click="goSessions()"
+              x-show="view !== 'sessions'">Sessions</button>
+      <button class="btn btn-ghost btn-sm" @click="goCreate()"
+              x-show="view !== 'create'">+ New Handoff</button>
+      <a href="/project/{{ slug }}" class="btn btn-ghost btn-sm">← Project</a>
+    </div>
+  </div>
+
+  <!-- ── CREATE VIEW ──────────────────────────────────────────────────────── -->
+  <div x-show="view === 'create' || view === 'preview'">
+    <div style="display:grid;grid-template-columns:1fr 300px;gap:20px;align-items:start">
+
+      <!-- Main form -->
+      <div class="handoff-config">
+        <div style="margin-bottom:20px">
+          <label>Why are you creating a handoff?</label>
+          <div class="radio-group">
+            <label class="radio-option" :class="triggerReason === 'token_limit' ? 'selected' : ''">
+              <input type="radio" value="token_limit" x-model="triggerReason" />
+              Token limit reached — switching to new agent session
+            </label>
+            <label class="radio-option" :class="triggerReason === 'agent_switch' ? 'selected' : ''">
+              <input type="radio" value="agent_switch" x-model="triggerReason" />
+              Switching to a different agent
+            </label>
+            <label class="radio-option" :class="triggerReason === 'session_end' ? 'selected' : ''">
+              <input type="radio" value="session_end" x-model="triggerReason" />
+              Session ended / taking a break
+            </label>
+            <label class="radio-option" :class="triggerReason === 'manual' ? 'selected' : ''">
+              <input type="radio" value="manual" x-model="triggerReason" />
+              Manual checkpoint
+            </label>
+          </div>
+        </div>
+
+        <div style="margin-bottom:16px">
+          <label>What phase was active?</label>
+          <select x-model="activePhaseId">
+            <option value="">— None / General —</option>
+            <template x-for="p in phases" :key="p.id">
+              <option :value="p.id" x-text="p.id + ': ' + p.name + ' (' + p.status + ')'"></option>
+            </template>
+          </select>
+        </div>
+
+        <div style="margin-bottom:16px">
+          <label>What was being worked on? <span style="color:var(--text-secondary);font-weight:normal">(optional)</span></label>
+          <p class="field-hint">Describe the exact task — the next agent will resume here.</p>
+          <textarea x-model="activeTask"
+                    placeholder="e.g. Implementing pulse animation for current week using Canvas drawCircle with alpha animation…"></textarea>
+        </div>
+
+        <div style="margin-bottom:16px">
+          <label>Additional notes for next agent <span style="color:var(--text-secondary);font-weight:normal">(optional)</span></label>
+          <p class="field-hint">Key context the next agent should know — confirmed decisions, known issues.</p>
+          <textarea x-model="notes"
+                    placeholder="e.g. Canvas approach is confirmed working for grid rendering. Don't switch to LazyGrid — performance is worse."></textarea>
+        </div>
+
+        <div style="margin-bottom:16px">
+          <label>Model for token estimation</label>
+          <select x-model="model">
+            <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
+            <option value="claude-opus-4-6">Claude Opus 4.6</option>
+            <option value="claude-haiku-4-5">Claude Haiku 4.5</option>
+          </select>
+        </div>
+
+        <div class="toggle-row" style="margin-bottom:20px">
+          <input type="checkbox" id="inclCompleted" x-model="includeCompleted" />
+          <label for="inclCompleted" style="cursor:pointer;margin:0">
+            Include completed phase summaries in resumable prompt
+            <span style="color:var(--text-secondary);font-weight:normal">(adds ~500–2000 tokens, gives full picture)</span>
+          </label>
+        </div>
+
+        <div class="actions">
+          <button class="btn btn-ghost btn-sm" @click="previewHandoff()" :disabled="previewing || generating">
+            <span x-show="!previewing">Preview</span>
+            <span x-show="previewing">Generating preview…</span>
+          </button>
+          <button class="btn btn-primary btn-sm" @click="generateHandoff()" :disabled="generating || previewing">
+            <span x-show="!generating">Generate Handoff</span>
+            <span x-show="generating">Generating…</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Handoff history sidebar -->
+      <div>
+        <div style="font-size:12px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:10px;font-weight:500">
+          Previous Handoffs
+        </div>
+        <template x-if="!handoffs.length">
+          <p style="font-size:13px;color:var(--text-secondary)">No handoffs yet.</p>
+        </template>
+        <div class="handoff-history-list">
+          <template x-for="h in handoffs" :key="h.id">
+            <div class="handoff-history-item" @click="viewHandoff(h.id)" style="cursor:pointer">
+              <span class="handoff-history-id" x-text="'#' + h.id"></span>
+              <div style="flex:1;min-width:0">
+                <div class="handoff-history-reason" x-text="formatReason(h.trigger_reason)"></div>
+                <div class="handoff-history-phase" x-show="h.active_phase_str"
+                     x-text="h.active_phase_str + (h.active_phase_name ? ': ' + h.active_phase_name : '')"></div>
+              </div>
+              <span class="handoff-history-date" x-text="formatDate(h.created_at)"></span>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- Preview result (shown inline below form) -->
+    <div x-show="view === 'preview' && preview" style="margin-top:24px">
+      <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px">
+        Preview (not saved) —
+        <button class="btn btn-ghost btn-sm" style="display:inline" @click="generateHandoff()" :disabled="generating">
+          <span x-show="!generating">Save as Handoff</span>
+          <span x-show="generating">Saving…</span>
+        </button>
+      </div>
+      <div x-data="{}" x-init="$nextTick(() => {})">
+        <!-- reuse result view -->
+        <template x-if="preview">
+          <div x-data="{ s: preview }">
+            <div class="handoff-summary-card">
+              <div class="handoff-summary-item">
+                <div class="handoff-summary-value" x-text="preview.transition?.stats?.completed + '/' + preview.transition?.stats?.total_phases"></div>
+                <div class="handoff-summary-label">Phases done</div>
+              </div>
+              <div class="handoff-summary-item">
+                <div class="handoff-summary-value" x-text="(preview.transition?.token_count || 0).toLocaleString()"></div>
+                <div class="handoff-summary-label">Transition tokens</div>
+              </div>
+              <div class="handoff-summary-item">
+                <div class="handoff-summary-value" x-text="(preview.resumable_full?.token_count || 0).toLocaleString()"></div>
+                <div class="handoff-summary-label">Resumable tokens</div>
+              </div>
+              <div class="handoff-summary-item">
+                <div class="handoff-summary-value">₹<span x-text="(preview.resumable_full?.cost_estimate_inr || 0).toFixed(4)"></span></div>
+                <div class="handoff-summary-label">Est. cost (full)</div>
+              </div>
+            </div>
+
+            <div class="handoff-tabs">
+              <button class="handoff-tab" :class="activeTab === 'transition' ? 'active' : ''"
+                      @click="activeTab = 'transition'">Transition Document</button>
+              <button class="handoff-tab" :class="activeTab === 'resumable' ? 'active' : ''"
+                      @click="activeTab = 'resumable'">Resumable Prompt</button>
+            </div>
+
+            <div x-show="activeTab === 'transition'">
+              <div class="handoff-document" x-text="preview.transition?.document || ''"></div>
+              <div class="handoff-actions">
+                <button class="btn btn-ghost btn-sm" @click="copyText(preview.transition?.document || '', 'Transition document')">📋 Copy Transition Doc</button>
+              </div>
+            </div>
+
+            <div x-show="activeTab === 'resumable'">
+              <div class="resumable-version-toggle">
+                <button :class="resumableVersion === 'full' ? 'active' : ''" @click="resumableVersion = 'full'">
+                  Full
+                  <span class="resumable-token-badge" x-text="(preview.resumable_full?.token_count || 0).toLocaleString() + ' tk'"></span>
+                </button>
+                <button :class="resumableVersion === 'compact' ? 'active' : ''"
+                        @click="resumableVersion = 'compact'"
+                        x-show="preview.resumable_compact">
+                  Compact
+                  <span class="resumable-token-badge" x-text="(preview.resumable_compact?.token_count || 0).toLocaleString() + ' tk'"></span>
+                </button>
+              </div>
+              <div class="handoff-document" x-text="resumableVersion === 'compact' ? (preview.resumable_compact?.prompt || '') : (preview.resumable_full?.prompt || '')"></div>
+              <div class="handoff-actions">
+                <button class="btn btn-ghost btn-sm" @click="copyText(preview.resumable_full?.prompt || '', 'Full resumable prompt')">📋 Copy Full</button>
+                <button class="btn btn-ghost btn-sm" x-show="preview.resumable_compact"
+                        @click="copyText(preview.resumable_compact?.prompt || '', 'Compact resumable prompt')">📋 Copy Compact</button>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── RESULT VIEW ──────────────────────────────────────────────────────── -->
+  <div x-show="view === 'result' && handoff">
+
+    <!-- Summary card -->
+    <div class="handoff-summary-card">
+      <div class="handoff-summary-item">
+        <div class="handoff-summary-value"
+             x-text="(handoff?.transition?.stats?.completed || handoff?.transition_tokens > 0 ? '?' : '?') + '/' + (handoff?.transition?.stats?.total_phases || '?')">
+        </div>
+        <div class="handoff-summary-label">Phases done</div>
+      </div>
+      <div class="handoff-summary-item">
+        <div class="handoff-summary-value" x-text="(handoff?.transition_tokens || handoff?.transition?.token_count || 0).toLocaleString()"></div>
+        <div class="handoff-summary-label">Transition tokens</div>
+      </div>
+      <div class="handoff-summary-item">
+        <div class="handoff-summary-value" x-text="(handoff?.resumable_tokens || handoff?.resumable_full?.token_count || 0).toLocaleString()"></div>
+        <div class="handoff-summary-label">Resumable tokens</div>
+      </div>
+      <div class="handoff-summary-item">
+        <div class="handoff-summary-value" x-text="formatReason(handoff?.trigger_reason || '')"></div>
+        <div class="handoff-summary-label">Reason</div>
+      </div>
+      <div class="handoff-summary-item" x-show="handoff?.active_phase_str">
+        <div class="handoff-summary-value" x-text="handoff?.active_phase_str || '—'" style="font-size:14px"></div>
+        <div class="handoff-summary-label">Active phase</div>
+      </div>
+    </div>
+
+    <!-- Tab bar -->
+    <div class="handoff-tabs">
+      <button class="handoff-tab" :class="activeTab === 'transition' ? 'active' : ''"
+              @click="activeTab = 'transition'">Transition Document</button>
+      <button class="handoff-tab" :class="activeTab === 'resumable' ? 'active' : ''"
+              @click="activeTab = 'resumable'">Resumable Prompt</button>
+    </div>
+
+    <!-- Transition document tab -->
+    <div x-show="activeTab === 'transition'">
+      <div class="handoff-document"
+           x-text="handoff?.transition?.document || handoff?.transition_doc || ''"></div>
+      <div class="handoff-actions">
+        <button class="btn btn-primary btn-sm" @click="copyTransition()">📋 Copy Transition Doc</button>
+        <button class="btn btn-ghost btn-sm" @click="exportTransition()">💾 Download .md</button>
+      </div>
+    </div>
+
+    <!-- Resumable prompt tab -->
+    <div x-show="activeTab === 'resumable'">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">
+        <div class="resumable-version-toggle">
+          <button :class="resumableVersion === 'full' ? 'active' : ''" @click="resumableVersion = 'full'">
+            Full
+            <span class="resumable-token-badge"
+                  x-text="(handoff?.resumable_full?.token_count || handoff?.resumable_tokens || 0).toLocaleString() + ' tk'"></span>
+          </button>
+          <button :class="resumableVersion === 'compact' ? 'active' : ''"
+                  @click="resumableVersion = 'compact'"
+                  x-show="handoff?.resumable_compact">
+            Compact
+            <span class="resumable-token-badge"
+                  x-text="(handoff?.resumable_compact?.token_count || 0).toLocaleString() + ' tk'"></span>
+          </button>
+        </div>
+        <span style="font-size:12px;color:var(--text-secondary)"
+              x-show="resumableVersion === 'compact' && handoff?.resumable_compact">
+          Token-optimized minimal version
+        </span>
+      </div>
+      <div class="handoff-document" x-text="activeResumable"></div>
+      <div class="handoff-actions">
+        <button class="btn btn-primary btn-sm" @click="copyActiveResumable()">📋 Copy Resumable</button>
+        <button class="btn btn-ghost btn-sm" @click="copyResumableFull()" x-show="resumableVersion !== 'full'">📋 Copy Full</button>
+        <button class="btn btn-ghost btn-sm" @click="exportResumable()">💾 Download .md</button>
+      </div>
+    </div>
+
+    <!-- Handoff history -->
+    <div style="margin-top:28px">
+      <div style="font-size:12px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:10px;font-weight:500">
+        All Handoffs
+      </div>
+      <div class="handoff-history-list">
+        <template x-for="h in handoffs" :key="h.id">
+          <div class="handoff-history-item"
+               :style="h.id === handoffId ? 'border-color:var(--accent-blue)' : 'cursor:pointer'"
+               @click="h.id !== handoffId && viewHandoff(h.id)">
+            <span class="handoff-history-id" x-text="'#' + h.id"></span>
+            <div style="flex:1;min-width:0">
+              <div class="handoff-history-reason" x-text="formatReason(h.trigger_reason)"></div>
+              <div class="handoff-history-phase" x-show="h.active_phase_str"
+                   x-text="h.active_phase_str + (h.active_phase_name ? ': ' + h.active_phase_name : '')"></div>
+            </div>
+            <span class="handoff-history-date" x-text="formatDate(h.created_at)"></span>
+            <span x-show="h.id === handoffId"
+                  style="font-size:10px;color:var(--accent-blue);padding:1px 6px;border:1px solid var(--accent-blue);border-radius:3px">current</span>
+          </div>
+        </template>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── SESSIONS VIEW ────────────────────────────────────────────────────── -->
+  <div x-show="view === 'sessions'">
+    <template x-if="!timeline.length">
+      <div style="font-size:13px;color:var(--text-secondary);padding:20px 0">
+        No agent sessions recorded yet. Sessions are created automatically when you generate a handoff.
+      </div>
+    </template>
+    <div class="sessions-timeline">
+      <template x-for="(session, idx) in timeline" :key="session.session_id">
+        <div>
+          <div class="session-card" :class="session.status === 'active' ? 'active-session' : ''">
+            <div class="session-card-header">
+              <div class="session-name" x-text="session.session_name"></div>
+              <span class="session-status-badge" :class="session.status"
+                    x-text="session.status"></span>
+            </div>
+            <div class="session-meta">
+              <span x-text="session.agent_type.replace('_', ' ')"></span>
+              <span x-show="session.model" x-text="'• ' + (session.model || '')"></span>
+              <span x-text="'Started ' + formatDate(session.started)"></span>
+              <span x-show="session.ended" x-text="'• Ended ' + formatDate(session.ended)"></span>
+              <span x-show="session.duration_minutes !== null"
+                    x-text="'• Duration: ' + durationLabel(session.duration_minutes)"></span>
+              <span x-show="session.phases_count > 0"
+                    x-text="'• ' + session.phases_count + ' phase' + (session.phases_count !== 1 ? 's' : '')"></span>
+              <span x-show="session.commits_count > 0"
+                    x-text="'• ' + session.commits_count + ' commit' + (session.commits_count !== 1 ? 's' : '')"></span>
+            </div>
+          </div>
+          <!-- Connector to next session -->
+          <template x-if="idx < timeline.length - 1">
+            <div class="session-handoff-connector">
+              <span class="session-handoff-label"
+                    x-show="session.handoff_reason"
+                    x-text="'↓ Handoff: ' + formatReason(session.handoff_reason)"></span>
+              <span x-show="!session.handoff_reason"
+                    style="color:var(--border)">↓</span>
+            </div>
+          </template>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="handoff-toast success"
+       x-show="toastVisible"
+       x-transition.opacity
+       x-text="toastMsg">
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/handoff.js"></script>
+{% endblock %}

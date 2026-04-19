@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Diff — Prompt Manager</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <link rel="stylesheet" href="/static/css/diff.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+<body style="margin:0;padding:0;overflow:hidden;">
+
+<div class="diff-root" x-data="diffApp()" x-init="init()">
+
+  <!-- ── Top Bar ──────────────────────────────────────────────────────── -->
+  <header class="diff-topbar">
+    <div class="diff-topbar-left">
+      {% if phase_id %}
+      <a href="/project/{{ slug }}/phase/{{ phase_id }}/history" class="back-link">← History</a>
+      {% else %}
+      <a href="/project/{{ slug }}" class="back-link">← {{ project.project_name }}</a>
+      {% endif %}
+      <span class="topbar-divider">/</span>
+      <span style="font-size:13px;color:var(--text-secondary)">Comparing Versions</span>
+    </div>
+    <div class="diff-topbar-right">
+      <span style="font-size:12px;color:var(--text-secondary)">{{ old_hash[:8] }} → {{ new_hash[:8] if new_hash != 'working' else 'working' }}</span>
+    </div>
+  </header>
+
+  <!-- ── Commit Headers ───────────────────────────────────────────────── -->
+  <div class="diff-commit-headers">
+    <div class="diff-commit-header">
+      <div class="diff-commit-hash" x-text="oldCommit.hash"></div>
+      <div class="diff-commit-msg" x-text="oldCommit.message || 'No message'"></div>
+      <div class="diff-commit-sub">
+        <span x-text="timeAgo(oldCommit.created_at)"></span>
+        <span x-show="oldCommit.token_count" x-text="(oldCommit.token_count || 0) + ' tk'"></span>
+      </div>
+    </div>
+    <div class="diff-commit-header">
+      <div class="diff-commit-hash" x-text="newCommit.hash"></div>
+      <div class="diff-commit-msg" x-text="newCommit.message || 'Working copy'"></div>
+      <div class="diff-commit-sub">
+        <span x-text="timeAgo(newCommit.created_at)"></span>
+        <span x-show="newCommit.token_count" x-text="(newCommit.token_count || 0) + ' tk'"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Stats Bar ────────────────────────────────────────────────────── -->
+  <div class="diff-stats" x-show="stats.additions + stats.deletions + stats.modifications > 0">
+    <span class="stat-additions">+<span x-text="stats.additions"></span> additions</span>
+    <span class="stat-deletions">-<span x-text="stats.deletions"></span> deletions</span>
+    <span class="stat-modifications">~<span x-text="stats.modifications"></span> modifications</span>
+    <span class="stat-tokens"
+          :style="stats.token_delta >= 0 ? 'color:var(--accent-green)' : 'color:var(--accent-red)'"
+          x-text="(stats.token_delta >= 0 ? '+' : '') + stats.token_delta + ' tokens'"></span>
+  </div>
+  <div class="diff-no-changes"
+       x-show="stats.additions + stats.deletions + stats.modifications === 0">
+    ✓ No differences between these versions.
+  </div>
+
+  <!-- ── Section Nav ──────────────────────────────────────────────────── -->
+  <div class="diff-section-nav" id="diff-section-nav"></div>
+
+  <!-- ── Side-by-Side Panels ──────────────────────────────────────────── -->
+  <div class="diff-panels-wrapper">
+    <div class="diff-panel" id="diff-left"></div>
+    <div class="diff-panel" id="diff-right"></div>
+  </div>
+
+  <!-- ── Action Bar ───────────────────────────────────────────────────── -->
+  {% if phase_id %}
+  <div class="diff-action-bar">
+    <button class="btn btn-ghost btn-sm"
+            x-show="oldCommit.hash !== 'none' && oldCommit.hash !== 'working'"
+            @click="useVersion(oldCommit.hash, 'OLD — ' + oldCommit.hash)">
+      Use Old Version
+    </button>
+    <button class="btn btn-primary btn-sm"
+            x-show="newCommit.hash !== 'working'"
+            @click="useVersion(newCommit.hash, 'NEW — ' + newCommit.hash)">
+      Use New Version
+    </button>
+  </div>
+  {% endif %}
+
+  <!-- ── Rollback Confirm Modal ────────────────────────────────────────── -->
+  <div class="modal-backdrop" x-show="showRollbackModal" x-transition
+       @click.self="showRollbackModal = false">
+    <div class="modal" @click.stop>
+      <div class="modal-header">
+        <h2>Restore this version?</h2>
+        <button class="modal-close" @click="showRollbackModal = false">✕</button>
+      </div>
+      <p style="font-size:13px;color:var(--text-secondary);margin:0 0 10px">
+        The prompt will be restored to <strong x-text="rollbackLabel"></strong>.
+        A new rollback commit will be created — no history will be lost.
+      </p>
+      <div class="rollback-info">
+        <strong x-text="rollbackLabel"></strong>
+      </div>
+      <div class="form-error" x-show="rollbackError" x-text="rollbackError"></div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" @click="showRollbackModal = false">Cancel</button>
+        <button class="btn btn-primary" @click="confirmRollback()" :disabled="rollingBack">
+          <span x-text="rollingBack ? 'Restoring…' : 'Restore'"></span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /diff-root -->
+
+<script>
+  const SLUG     = {{ slug | tojson }};
+  const PHASE_ID = {{ phase_id | tojson }};
+  const OLD_HASH = {{ old_hash | tojson }};
+  const NEW_HASH = {{ new_hash | tojson }};
+  const DIFF     = {{ diff | tojson }};
+</script>
+<script src="/static/js/diff.js"></script>
+</body>
+</html>

@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Review — {{ phase.name }}</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <link rel="stylesheet" href="/static/css/review.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+<body style="margin:0;padding:0;overflow:hidden;">
+
+<div class="review-root" x-data="reviewApp()" x-init="init()">
+
+  <!-- ── Top bar ──────────────────────────────────────────────────────────── -->
+  <header class="review-topbar">
+    <a href="/project/{{ slug }}/phase/{{ phase_id }}/edit" class="back-link">← Back to Editor</a>
+    <span class="topbar-divider">/</span>
+    <span class="topbar-phase">AI Review</span>
+    <span class="topbar-divider">/</span>
+    <span class="topbar-phase">{{ phase.id }}: {{ phase.name }}</span>
+    <span style="flex:1"></span>
+    <span class="review-action-badge"
+          :class="result ? result.action : ''"
+          x-text="result ? actionLabel(result.action) : 'Loading…'"></span>
+  </header>
+
+  <!-- ── Body ─────────────────────────────────────────────────────────────── -->
+  <div class="review-body">
+
+    <!-- Loading -->
+    <div x-show="!result && !error" class="review-loading">
+      <div class="review-loading-spinner"></div>
+      <div style="font-size:14px;color:var(--text-secondary)">Loading review results…</div>
+    </div>
+
+    <!-- Error -->
+    <div x-show="error" class="review-error-box">
+      <div style="font-size:15px;margin-bottom:8px">⚠ <span x-text="error"></span></div>
+      <a href="/project/{{ slug }}/phase/{{ phase_id }}/edit" class="btn btn-ghost btn-sm"
+         style="text-decoration:none;display:inline-block;margin-top:8px">← Return to Editor</a>
+    </div>
+
+    <template x-if="result">
+      <div>
+
+        <!-- ── Summary card ───────────────────────────────────────────────── -->
+        <div class="review-summary">
+          <div class="review-summary-header">
+            <span class="review-action-badge" :class="result.action"
+                  x-text="actionLabel(result.action)"></span>
+            <span class="token-delta"
+                  :class="tokenDeltaClass()"
+                  x-text="tokenDeltaText()"></span>
+            <span class="review-cost-badge"
+                  x-text="'Cost: ₹' + result.cost.cost_inr + ' ($' + result.cost.cost_usd + ')'"></span>
+          </div>
+
+          <!-- Enhancement list -->
+          <template x-if="result.action === 'enhance' && result.enhancements && result.enhancements.length">
+            <div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px"
+                   x-text="result.enhancements.length + ' enhancement' + (result.enhancements.length !== 1 ? 's' : '') + ' added:'"></div>
+              <ul class="review-changes-list">
+                <template x-for="e in result.enhancements" :key="e.reason">
+                  <li x-text="e.reason"></li>
+                </template>
+              </ul>
+            </div>
+          </template>
+
+          <!-- Optimize summary -->
+          <template x-if="result.action === 'optimize'">
+            <div style="font-size:13px;color:var(--text-secondary)">
+              <span x-text="result.tokens_saved + ' tokens saved (' + result.reduction_percentage + '% reduction)'"></span>
+            </div>
+          </template>
+
+          <!-- Detail UI summary -->
+          <template x-if="result.action === 'detail_ui' && result.ui_additions && result.ui_additions.length">
+            <div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px"
+                   x-text="result.ui_additions.length + ' UI detail' + (result.ui_additions.length !== 1 ? 's' : '') + ' added:'"></div>
+              <ul class="review-changes-list">
+                <template x-for="u in result.ui_additions" :key="u.description">
+                  <li x-text="u.description"></li>
+                </template>
+              </ul>
+            </div>
+          </template>
+        </div>
+
+        <!-- ── Section review ─────────────────────────────────────────────── -->
+        <div class="section-review-card">
+          <div class="section-review-card-header">
+            <span>Section-by-Section Review</span>
+            <div class="section-quick-btns">
+              <button class="btn btn-ghost btn-xs" @click="selectAll()">Select All</button>
+              <button class="btn btn-ghost btn-xs" @click="deselectAll()">Deselect All</button>
+              <button class="btn btn-ghost btn-xs" @click="selectModified()">Modified Only</button>
+            </div>
+          </div>
+          <template x-for="section in result.diff" :key="section.title">
+            <div class="section-review-item"
+                 :class="activeSection === section.title ? 'active' : ''"
+                 @click="activeSection = section.title">
+              <input type="checkbox"
+                     class="section-checkbox"
+                     :checked="sectionSelections[section.title]"
+                     :disabled="section.status === 'unchanged'"
+                     @click.stop
+                     @change="sectionSelections[section.title] = $event.target.checked" />
+              <span class="section-title-text" x-text="section.title"></span>
+              <span class="section-status-badge" :class="section.status"
+                    x-text="section.status === 'unchanged' ? 'unchanged'
+                           : section.status === 'added'    ? '+ new section'
+                           : section.status === 'removed'  ? '- removed'
+                           : 'modified'"></span>
+            </div>
+          </template>
+        </div>
+
+        <!-- ── Diff view ──────────────────────────────────────────────────── -->
+        <div class="diff-card">
+          <div class="diff-card-header">
+            <span style="color:var(--text-secondary)">Diff View —</span>
+            <select class="diff-section-selector" x-model="activeSection">
+              <template x-for="section in result.diff" :key="section.title">
+                <option :value="section.title" x-text="section.title + (section.status !== 'unchanged' ? ' ●' : '')"></option>
+              </template>
+            </select>
+          </div>
+          <template x-if="activeSectionDiff()">
+            <div class="diff-panes">
+              <!-- Original -->
+              <div class="diff-pane">
+                <div class="diff-pane-label">Original</div>
+                <pre x-html="renderPane(activeSectionDiff().original_content, activeSectionDiff().improved_content, 'original')"></pre>
+              </div>
+              <!-- Improved -->
+              <div class="diff-pane">
+                <div class="diff-pane-label" x-text="improvedLabel()"></div>
+                <pre x-html="renderPane(activeSectionDiff().original_content, activeSectionDiff().improved_content, 'improved')"></pre>
+              </div>
+            </div>
+          </template>
+          <template x-if="!activeSectionDiff()">
+            <div class="diff-empty">Select a section above to see diff</div>
+          </template>
+        </div>
+
+        <!-- ── Optimization report ────────────────────────────────────────── -->
+        <template x-if="result.action === 'optimize'">
+          <div class="optimization-report">
+            <h3>Optimization Report</h3>
+            <div class="optimization-stats">
+              <div class="optimization-stat">
+                <div class="optimization-stat-value" x-text="result.tokens_saved"></div>
+                <div class="optimization-stat-label">Tokens Saved</div>
+              </div>
+              <div class="optimization-stat">
+                <div class="optimization-stat-value" x-text="result.reduction_percentage + '%'"></div>
+                <div class="optimization-stat-label">Reduction</div>
+              </div>
+              <div class="optimization-stat">
+                <div class="optimization-stat-value" x-text="'₹' + result.savings_per_use_inr"></div>
+                <div class="optimization-stat-label">Saved per Execution</div>
+              </div>
+              <div class="optimization-stat">
+                <div class="optimization-stat-value orange"
+                     x-text="result.uses_to_break_even ? result.uses_to_break_even + 'x' : '—'"></div>
+                <div class="optimization-stat-label">Executions to Break-even</div>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- ── New colors ─────────────────────────────────────────────────── -->
+        <template x-if="result.action === 'detail_ui' && result.new_colors && result.new_colors.length">
+          <div class="new-colors-card">
+            <h3 x-text="result.new_colors.length + ' New Color' + (result.new_colors.length !== 1 ? 's' : '') + ' Suggested'"></h3>
+            <div class="new-colors-grid">
+              <template x-for="c in result.new_colors" :key="c.hex">
+                <div class="new-color-item">
+                  <div class="new-color-swatch" :style="'background:' + c.hex"></div>
+                  <div class="new-color-info">
+                    <span class="new-color-hex" x-text="c.hex"></span>
+                    <span class="new-color-context" x-text="c.context" :title="c.context"></span>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+
+      </div>
+    </template>
+
+  </div>
+
+  <!-- ── Sticky action bar ──────────────────────────────────────────────── -->
+  <div class="review-actions-bar" x-show="result">
+    <input class="review-commit-input" type="text" x-model="commitMessage"
+           placeholder="Commit message…" />
+    <button class="btn-reject" @click="rejectAll()" :disabled="applying">
+      Reject All
+    </button>
+    <button class="btn-accept-selected"
+            @click="acceptSelected()"
+            :disabled="applying || selectedCount === 0"
+            x-text="'Accept Selected (' + selectedCount + '/' + totalCount + ')'">
+    </button>
+    <button class="btn-accept-all" @click="acceptAll()" :disabled="applying">
+      <span x-show="!applying">Accept All</span>
+      <span x-show="applying">Applying…</span>
+    </button>
+  </div>
+
+</div>
+
+<script>
+  const SLUG     = {{ slug | tojson }};
+  const PHASE_ID = {{ phase_id | tojson }};
+</script>
+<script src="/static/js/review.js"></script>
+</body>
+</html>

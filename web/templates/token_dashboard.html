@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% block title %}Token Dashboard — {{ project.project_name }}{% endblock %}
+
+{% block content %}
+<div style="max-width:900px">
+
+  <!-- Header -->
+  <div class="page-header" style="margin-bottom:16px">
+    <div>
+      <div class="breadcrumb">
+        <a href="/">Projects</a> /
+        <a href="/project/{{ slug }}">{{ project.project_name }}</a> /
+        Token Dashboard
+      </div>
+      <h1 class="page-title">Token Dashboard</h1>
+      <p class="page-subtitle">Token usage and cost estimation across all phases</p>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <label style="font-size:12px;color:var(--text-secondary)">Model:</label>
+      <select id="dash-model-selector" class="model-selector" style="width:auto"
+              onchange="onDashModelChange(this.value)">
+        {% for model_id, info in models.items() %}
+        <option value="{{ model_id }}">{{ info.display_name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+
+  <!-- Project Total Card -->
+  <div class="dashboard-card">
+    <h3>Project Total</h3>
+    <div class="dashboard-stat-grid">
+      <div class="dashboard-stat">
+        <div class="dashboard-stat-label">Total Tokens</div>
+        <div class="dashboard-stat-value" id="dash-total-tokens">—</div>
+        <div class="dashboard-stat-sub">(estimated)</div>
+      </div>
+      <div class="dashboard-stat">
+        <div class="dashboard-stat-label">Est. Cost</div>
+        <div class="dashboard-stat-value" id="dash-total-cost" style="font-size:16px">—</div>
+      </div>
+      <div class="dashboard-stat">
+        <div class="dashboard-stat-label">Phases with Content</div>
+        <div class="dashboard-stat-value" id="dash-phase-count">—</div>
+      </div>
+      <div class="dashboard-stat">
+        <div class="dashboard-stat-label">Budget Used</div>
+        <div class="dashboard-stat-value" id="dash-budget-display" style="font-size:14px">—</div>
+      </div>
+    </div>
+    <div style="margin-top:4px">
+      <div class="token-progress" style="height:12px">
+        <div id="dash-budget-bar" class="token-progress-fill ok" style="width:0%"></div>
+      </div>
+      <div style="font-size:11px;color:var(--text-secondary);margin-top:4px" id="dash-budget-pct">
+        Loading…
+      </div>
+    </div>
+  </div>
+
+  <!-- Per-Phase Breakdown Card -->
+  <div class="dashboard-card">
+    <h3>Per-Phase Breakdown</h3>
+    <div id="phase-bars-container">
+      <div style="font-size:13px;color:var(--text-secondary)">Loading…</div>
+    </div>
+  </div>
+
+  <!-- Token History Chart Card -->
+  <div class="dashboard-card">
+    <h3>Token History</h3>
+    <div class="chart-controls">
+      <label>Phase:</label>
+      <select id="history-phase-selector" onchange="onHistoryPhaseChange(this.value)">
+        <option value="">Select phase…</option>
+        {% for phase in project.phases %}
+        <option value="{{ phase.id }}">{{ phase.id }}: {{ phase.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="token-chart-container">
+      <div id="token-chart">
+        <p style="font-size:13px;color:var(--text-secondary);padding:20px 0">
+          Select a phase to view its token history.
+        </p>
+      </div>
+    </div>
+    <div id="chart-tooltip" class="chart-tooltip"></div>
+  </div>
+
+  <!-- Model Comparison Card -->
+  <div class="dashboard-card">
+    <h3>Model Comparison</h3>
+    <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">
+      Estimated cost if all phases were executed with each model:
+    </p>
+    <div id="model-compare-container">
+      <div style="font-size:13px;color:var(--text-secondary)">Loading…</div>
+    </div>
+  </div>
+
+  <!-- Optimization Tips Card -->
+  <div class="dashboard-card">
+    <h3>Optimization Tips</h3>
+    <div id="optimization-tips-container">
+      <div style="font-size:13px;color:var(--text-secondary)">Loading…</div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<link rel="stylesheet" href="/static/css/token.css" />
+<script src="/static/js/token.js"></script>
+<script>
+const _SLUG = {{ slug | tojson }};
+let _currentModel = 'claude-sonnet-4-6';
+
+async function initDashboard() {
+  // Restore saved model preference
+  const saved = localStorage.getItem('pm_model_' + _SLUG) || 'claude-sonnet-4-6';
+  _currentModel = saved;
+  const sel = document.getElementById('dash-model-selector');
+  if (sel) sel.value = saved;
+
+  await loadDashboard(_SLUG, _currentModel);
+}
+
+function onDashModelChange(model) {
+  _currentModel = model;
+  localStorage.setItem('pm_model_' + _SLUG, model);
+  loadDashboard(_SLUG, model);
+}
+
+async function onHistoryPhaseChange(phaseId) {
+  if (!phaseId) return;
+  await loadTokenHistory(_SLUG, phaseId, 'token-chart');
+}
+
+// Override renderDashboard to also update our stat cards
+const _origRenderDashboard = typeof renderDashboard === 'function' ? renderDashboard : null;
+
+async function loadDashboard(slug, model) {
+  try {
+    const res = await fetch(`/api/projects/${slug}/tokens/summary?model=${model}`);
+    if (!res.ok) return;
+    const data = await res.json();
+
+    const totalTk   = document.getElementById('dash-total-tokens');
+    const totalCost = document.getElementById('dash-total-cost');
+    const phaseCount = document.getElementById('dash-phase-count');
+    const budgetBar  = document.getElementById('dash-budget-bar');
+    const budgetPct  = document.getElementById('dash-budget-pct');
+    const budgetDisp = document.getElementById('dash-budget-display');
+
+    if (totalTk)    totalTk.textContent    = formatNumber(data.total_tokens);
+    if (totalCost)  totalCost.textContent  = '$' + data.total_cost_usd.toFixed(6) + ' / ₹' + data.total_cost_inr.toFixed(2);
+    if (phaseCount) phaseCount.textContent = data.phases_with_content + ' / ' + data.phase_count;
+    if (budgetBar)  { budgetBar.style.width = Math.min(data.budget_used_percentage, 100) + '%'; budgetBar.className = 'token-progress-fill ' + getProgressClass(data.budget_used_percentage); }
+    if (budgetPct)  budgetPct.textContent  = data.budget_used_percentage + '% of ' + formatNumber(data.budget) + ' tk budget';
+    if (budgetDisp) budgetDisp.textContent = data.budget_used_percentage + '%';
+
+    renderPhaseBars(data.phases, slug);
+    renderModelCompareTable(data, slug);
+    renderOptimizationTips(data.optimization_tips || []);
+  } catch(e) {
+    console.error(e);
+  }
+}
+
+document.addEventListener('DOMContentLoaded', initDashboard);
+</script>
+{% endblock %}

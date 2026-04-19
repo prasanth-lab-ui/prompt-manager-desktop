@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ phase.name }} — History — Prompt Manager</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <link rel="stylesheet" href="/static/css/history.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+<body style="margin:0;padding:0;overflow:hidden;">
+
+<div class="history-root" x-data="historyApp()" x-init="init()">
+
+  <!-- ── Top Bar ──────────────────────────────────────────────────────── -->
+  <header class="history-topbar">
+    <div class="history-topbar-left">
+      <a href="/project/{{ slug }}" class="back-link">← {{ project.project_name }}</a>
+      <span class="topbar-divider">/</span>
+      <span class="topbar-phase">{{ phase.id }}: {{ phase.name }}</span>
+      <span class="topbar-divider">/</span>
+      <span style="font-size:13px;color:var(--text-secondary)">History</span>
+    </div>
+    <div class="history-topbar-right">
+      <a href="/project/{{ slug }}/phase/{{ phase_id }}/edit" class="btn btn-ghost btn-sm">← Editor</a>
+    </div>
+  </header>
+
+  <!-- ── Controls ─────────────────────────────────────────────────────── -->
+  <div class="history-controls">
+    <div class="history-controls-left">
+
+      <!-- Branch selector dropdown -->
+      <div style="position:relative" x-data>
+        <button class="btn btn-ghost btn-sm"
+                style="display:flex;align-items:center;gap:5px;font-family:monospace;font-size:12px"
+                @click="branchDropdownOpen = !branchDropdownOpen; $event.stopPropagation()">
+          <span>⎇</span>
+          <span x-text="branch"></span>
+          <span>▾</span>
+        </button>
+
+        <div x-show="branchDropdownOpen"
+             @click.away="branchDropdownOpen = false"
+             style="position:absolute;top:100%;left:0;z-index:100;min-width:280px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.4);padding:4px 0;margin-top:4px">
+
+          <template x-for="b in branches" :key="b.name">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 12px;cursor:pointer;font-size:12px"
+                 @click="switchBranch(b.name)"
+                 :style="b.is_current ? 'background:var(--bg-tertiary)' : ''"
+                 onmouseover="if(!this.dataset.current) this.style.background='var(--bg-tertiary)'"
+                 onmouseout="if(!this.dataset.current) this.style.background=''"
+                 :data-current="b.is_current">
+              <div style="display:flex;align-items:center;gap:6px">
+                <span x-text="b.is_current ? '●' : '○'" :style="b.is_current ? 'color:var(--accent-blue)' : 'color:var(--text-secondary)'"></span>
+                <span style="font-family:monospace" x-text="b.name"></span>
+                <span x-show="b.is_current" style="font-size:10px;color:var(--text-secondary)">(current)</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;color:var(--text-secondary)">
+                <span x-text="b.commit_count + ' commits'" style="font-size:11px"></span>
+                <span x-show="b.is_ahead > 0" style="font-size:10px;color:var(--accent-green)" x-text="'↑' + b.is_ahead"></span>
+                <span x-show="b.is_behind > 0" style="font-size:10px;color:var(--accent-orange)" x-text="'↓' + b.is_behind"></span>
+                <span x-show="b.name !== 'main' && !b.is_current"
+                      style="font-size:10px;color:var(--accent-red);cursor:pointer;padding:2px 4px"
+                      @click.stop="deleteBranchPrompt(b.name)"
+                      title="Delete branch">🗑</span>
+              </div>
+            </div>
+          </template>
+
+          <div style="border-top:1px solid var(--border);margin:4px 0"></div>
+
+          <!-- New branch -->
+          <div x-show="!showNewBranchForm" style="padding:6px 12px;cursor:pointer;font-size:12px;color:var(--accent-blue)"
+               @click="showNewBranchForm = true; $nextTick(() => $el.parentElement.querySelector('input')?.focus())">
+            + New Branch from current commit
+          </div>
+          <div x-show="showNewBranchForm" style="padding:8px 12px;display:flex;flex-direction:column;gap:6px">
+            <input type="text" x-model="newBranchName" placeholder="branch-name"
+                   @keydown.enter="createBranch()" @keydown.esc="showNewBranchForm = false"
+                   style="padding:5px 8px;background:var(--bg-primary);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);font-family:monospace;font-size:12px;outline:none;width:100%;box-sizing:border-box" />
+            <div x-show="newBranchError" x-text="newBranchError" style="font-size:11px;color:var(--accent-red)"></div>
+            <div style="display:flex;gap:6px">
+              <button class="btn btn-primary btn-xs" :disabled="!newBranchName.trim() || creatingBranch" @click="createBranch()">
+                <span x-text="creatingBranch ? 'Creating…' : 'Create'"></span>
+              </button>
+              <button class="btn btn-ghost btn-xs" @click="showNewBranchForm = false; newBranchName = ''">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <span x-show="branches.length > 1" style="font-size:12px;color:var(--text-secondary)"
+            x-text="branches.length + ' branches'"></span>
+
+      <div class="view-toggle">
+        <button :class="{ active: viewMode === 'list' }" @click="switchView('list')">List</button>
+        <button :class="{ active: viewMode === 'graph' }" @click="switchView('graph')">Graph</button>
+      </div>
+    </div>
+    <div class="history-controls-right">
+      <span x-show="totalCount > 0" style="font-size:12px;color:var(--text-secondary)"
+            x-text="totalCount + ' commit' + (totalCount !== 1 ? 's' : '')"></span>
+
+      <!-- Merge button -->
+      <div style="position:relative" x-show="branches.length > 1">
+        <button class="btn btn-ghost btn-sm" @click="showMergeDialog = !showMergeDialog">⑃ Merge</button>
+        <div x-show="showMergeDialog" @click.away="showMergeDialog = false"
+             style="position:absolute;top:100%;right:0;z-index:100;min-width:300px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.4);padding:16px;margin-top:4px">
+          <div style="font-size:13px;font-weight:600;margin-bottom:12px">Merge Branches</div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px">
+            <div style="display:flex;align-items:center;gap:8px;font-size:12px">
+              <label style="width:50px;color:var(--text-secondary)">Source</label>
+              <select x-model="mergeSource" style="flex:1;padding:5px 8px;background:var(--bg-tertiary);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);font-size:12px;outline:none">
+                <option value="">Select branch…</option>
+                <template x-for="b in branches" :key="b.name">
+                  <option :value="b.name" x-text="b.name"></option>
+                </template>
+              </select>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;font-size:12px">
+              <label style="width:50px;color:var(--text-secondary)">Into</label>
+              <select x-model="mergeTarget" style="flex:1;padding:5px 8px;background:var(--bg-tertiary);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);font-size:12px;outline:none">
+                <template x-for="b in branches" :key="b.name">
+                  <option :value="b.name" x-text="b.name"></option>
+                </template>
+              </select>
+            </div>
+          </div>
+          <div x-show="mergeSource && mergeTarget && mergeSource !== mergeTarget"
+               style="font-size:11px;color:var(--text-secondary);margin-bottom:10px;text-align:center"
+               x-text="mergeSource + ' → ' + mergeTarget"></div>
+          <button class="btn btn-primary btn-sm"
+                  style="width:100%"
+                  :disabled="!mergeSource || !mergeTarget || mergeSource === mergeTarget"
+                  @click="navigateToMerge()">
+            Preview Merge →
+          </button>
+        </div>
+      </div>
+
+      <button class="btn btn-ghost btn-sm compare-toggle"
+              :class="{ active: compareMode }"
+              @click="toggleCompareMode()">
+        Compare: <span x-text="compareMode ? 'ON' : 'OFF'"></span>
+      </button>
+      <button class="btn btn-primary btn-sm compare-btn"
+              x-show="compareMode && canCompare"
+              @click="compareSelected()">
+        Compare Selected →
+      </button>
+    </div>
+  </div>
+
+  <!-- Switching indicator -->
+  <div x-show="switchingBranch"
+       style="padding:6px 16px;background:var(--bg-tertiary);font-size:12px;color:var(--text-secondary);border-bottom:1px solid var(--border)">
+    Switching branch…
+  </div>
+
+  <!-- ── Main Scroll ───────────────────────────────────────────────────── -->
+  <div class="history-scroll" :class="{ 'compare-mode': compareMode }">
+
+    <!-- Timeline -->
+    <div id="commit-timeline" class="commit-timeline">
+      <div style="padding:20px;color:var(--text-secondary);font-size:13px">Loading…</div>
+    </div>
+
+    <!-- Load More -->
+    <div class="load-more-row" x-show="hasMore && !loading">
+      <button class="btn btn-ghost btn-sm" @click="loadMore()">Load more commits</button>
+    </div>
+    <div class="load-more-row" x-show="loading">
+      <span style="font-size:12px;color:var(--text-secondary)">Loading…</span>
+    </div>
+
+    <!-- ── Selected Commit Detail ──────────────────────────────────────── -->
+    <template x-if="selectedCommit">
+      <div class="commit-detail-panel">
+        <div class="commit-detail-header">
+          <span class="commit-hash" x-text="selectedCommit.hash"></span>
+          <span x-show="selectedCommit.hash === currentHead" class="branch-name" style="font-size:11px">HEAD</span>
+          <span x-show="selectedCommit.branch" class="branch-name" style="font-size:11px;margin-left:4px" x-text="selectedCommit.branch"></span>
+          <span x-show="selectedCommit.merge_parent_hash" style="font-size:11px;color:var(--accent-purple);margin-left:4px">⑃ merge commit</span>
+        </div>
+        <div class="commit-detail-body">
+          <div class="commit-detail-row">
+            <span class="commit-detail-label">Message</span>
+            <span class="commit-detail-value" x-text="selectedCommit.message || 'No message'"></span>
+          </div>
+          <div class="commit-detail-row">
+            <span class="commit-detail-label">Date</span>
+            <span class="commit-detail-value" x-text="selectedCommit.created_at ? new Date(selectedCommit.created_at).toLocaleString() : '—'"></span>
+          </div>
+          <div class="commit-detail-row">
+            <span class="commit-detail-label">Tokens</span>
+            <span class="commit-detail-value" x-text="selectedCommit.token_count ? selectedCommit.token_count + ' tk' : '—'"></span>
+          </div>
+          <div class="commit-detail-row" x-show="selectedCommit.merge_parent_hash">
+            <span class="commit-detail-label">Merge parent</span>
+            <span class="commit-detail-value commit-hash" x-text="selectedCommit.merge_parent_hash"></span>
+          </div>
+          <div class="commit-detail-row" x-show="selectedCommitTags.length > 0">
+            <span class="commit-detail-label">Tags</span>
+            <span class="commit-detail-value">
+              <template x-for="t in selectedCommitTags" :key="t">
+                <span class="tag-badge" style="margin-right:4px">🏷 <span x-text="t"></span></span>
+              </template>
+            </span>
+          </div>
+
+          <div class="commit-detail-actions">
+            <button class="btn btn-ghost btn-sm" @click="viewContent()">View Content</button>
+            <button class="btn btn-ghost btn-sm"
+                    @click="diffWithPrevious()"
+                    :disabled="!selectedCommit.parent_hash"
+                    :title="!selectedCommit.parent_hash ? 'No parent commit' : 'Diff with previous'">
+              Diff with Previous
+            </button>
+            <button class="btn btn-ghost btn-sm" @click="diffWithCurrent()">Diff with Current</button>
+            <button class="btn btn-primary btn-sm" @click="showRollback()">Rollback to This</button>
+            <button class="btn btn-ghost btn-sm" @click="showTagForm = !showTagForm">
+              <span x-text="showTagForm ? 'Cancel Tag' : '🏷 Add Tag'"></span>
+            </button>
+          </div>
+
+          <!-- Add Tag Form -->
+          <div x-show="showTagForm" style="margin-top:8px">
+            <div class="add-tag-form">
+              <input class="add-tag-input" type="text" x-model="tagInput"
+                     placeholder="e.g. v1.0-stable"
+                     @keydown.enter="submitTag()"
+                     maxlength="50" />
+              <input class="add-tag-input" type="text" x-model="tagMsgInput"
+                     placeholder="Optional note…"
+                     @keydown.enter="submitTag()"
+                     style="width:200px" />
+              <button class="btn btn-primary btn-sm" @click="submitTag()" :disabled="!tagInput.trim() || tagSubmitting">
+                <span x-text="tagSubmitting ? 'Adding…' : 'Add Tag'"></span>
+              </button>
+            </div>
+            <div class="add-tag-error" x-show="tagError" x-text="tagError"></div>
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <!-- pad bottom -->
+    <div style="height:40px"></div>
+  </div><!-- /history-scroll -->
+
+  <!-- ── Content Viewer Modal ──────────────────────────────────────────── -->
+  <div class="modal-backdrop content-viewer-modal" x-show="showContentModal" x-transition
+       @click.self="showContentModal = false">
+    <div class="modal" @click.stop>
+      <div class="modal-header">
+        <h2>Commit <span x-text="contentModalHash"></span></h2>
+        <button class="modal-close" @click="showContentModal = false">✕</button>
+      </div>
+      <pre class="content-viewer-body" x-text="contentModalText"></pre>
+    </div>
+  </div>
+
+  <!-- ── Rollback Confirm Modal ────────────────────────────────────────── -->
+  <div class="modal-backdrop" x-show="showRollbackModal" x-transition
+       @click.self="showRollbackModal = false">
+    <div class="modal" @click.stop>
+      <div class="modal-header">
+        <h2>Rollback to this commit?</h2>
+        <button class="modal-close" @click="showRollbackModal = false">✕</button>
+      </div>
+      <p style="font-size:13px;color:var(--text-secondary);margin:0 0 12px">
+        This will restore the prompt to this version. A new commit will be created
+        recording this rollback. No history will be lost.
+      </p>
+      <template x-if="rollbackTarget">
+        <div class="rollback-commit-info">
+          <p><strong x-text="rollbackTarget.hash"></strong></p>
+          <p x-text="rollbackTarget.message || 'No message'"></p>
+          <p x-text="rollbackTarget.created_at ? new Date(rollbackTarget.created_at).toLocaleString() : ''"></p>
+          <p x-show="rollbackTarget.token_count" x-text="rollbackTarget.token_count + ' tokens'"></p>
+        </div>
+      </template>
+      <div class="form-error" x-show="rollbackError" x-text="rollbackError"></div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" @click="showRollbackModal = false">Cancel</button>
+        <button class="btn btn-primary" @click="confirmRollback()" :disabled="rollingBack">
+          <span x-text="rollingBack ? 'Rolling back…' : 'Rollback'"></span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /history-root -->
+
+<script>
+  const SLUG       = {{ slug | tojson }};
+  const PHASE_ID   = {{ phase_id | tojson }};
+  const PHASE_NAME = {{ phase.name | tojson }};
+  const PROJECT_NAME = {{ project.project_name | tojson }};
+</script>
+<script src="/static/js/branch-graph.js"></script>
+<script src="/static/js/history.js"></script>
+</body>
+</html>
