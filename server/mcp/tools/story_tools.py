@@ -1,6 +1,6 @@
 from mcp.server.fastmcp import FastMCP
 
-from server.services import story_service
+from server.services import story_service, prompt_service
 
 
 def register_story_tools(mcp: FastMCP) -> None:
@@ -18,37 +18,61 @@ def register_story_tools(mcp: FastMCP) -> None:
         if not data.get("content", "").strip():
             return (
                 f"No story for `{phase_id}` yet. "
-                f"Use generate_story with your Claude API key to create one."
+                f"Use generate_story to create one — Claude Desktop will write it for you."
             )
-        is_outdated = data.get("is_outdated", False)
-        outdated_note = "\n⚠️ Story may be outdated (prompt was updated after story was generated)." if is_outdated else ""
+        is_outdated = data.get("needs_regeneration", False)
+        outdated_note = (
+            "\n\n⚠️ Story may be outdated (prompt was updated after story was generated). "
+            "Call generate_story to regenerate."
+        ) if is_outdated else ""
         return (
-            f"# Story: {data.get('phase_name', phase_id)}\n\n"
+            f"# Story: {phase_id}\n\n"
             f"{data['content']}{outdated_note}"
         )
 
     @mcp.tool()
-    def generate_story(
-        project_slug: str,
-        phase_id: str,
-        api_key: str,
-    ) -> str:
+    def generate_story(project_slug: str, phase_id: str) -> str:
         """
-        Generate a plain-English story explanation for a phase using Claude AI.
-        Translates the technical prompt into easy-to-understand language.
-        Requires a Claude API key.
+        Prepare a phase prompt for story generation by Claude Desktop.
+        Returns the prompt content with story-writing instructions.
+        Claude should write the story, then call save_story to persist it.
 
         Args:
             project_slug: Project slug
             phase_id: Phase ID
-            api_key: Anthropic API key (from console.anthropic.com)
         """
-        result = story_service.generate_story(project_slug, phase_id, api_key)
+        data = prompt_service.get_prompt(project_slug, phase_id)
+        content = data.get("raw", "").strip()
+        if not content:
+            return f"Phase `{phase_id}` has no prompt content yet. Write the prompt first."
+
         return (
-            f"Story generated for `{phase_id}`!\n\n"
-            f"**Phase:** {result.get('phase_name', phase_id)}\n"
-            f"**Word count:** {result.get('word_count', '?')}\n\n"
-            f"---\n\n{result.get('content', '')}"
+            f"## Story Generation Task for `{phase_id}`\n\n"
+            f"Write a plain-English story for the prompt below using these instructions:\n\n"
+            f"{story_service.STORY_SYSTEM_PROMPT}\n\n"
+            f"---\n\n"
+            f"### Prompt Content\n\n"
+            f"{content}\n\n"
+            f"---\n\n"
+            f"After writing the story, call `save_story` with project_slug=`{project_slug}` "
+            f"and phase_id=`{phase_id}` to save it."
+        )
+
+    @mcp.tool()
+    def save_story(project_slug: str, phase_id: str, content: str) -> str:
+        """
+        Save a story for a phase. Use this after Claude Desktop has written
+        the story via generate_story.
+
+        Args:
+            project_slug: Project slug
+            phase_id: Phase ID
+            content: The story content to save (plain-English explanation)
+        """
+        result = story_service.save_story(project_slug, phase_id, content)
+        return (
+            f"Story saved for `{phase_id}`.\n"
+            f"**Word count:** {result.get('word_count', '?')}"
         )
 
     @mcp.tool()
@@ -65,7 +89,7 @@ def register_story_tools(mcp: FastMCP) -> None:
         lines = [f"# Story Status: `{project_slug}`\n"]
         for s in statuses:
             has_story = "📖" if s.get("has_story") else "⬜"
-            outdated = " ⚠️ outdated" if s.get("is_outdated") else ""
+            outdated = " ⚠️ outdated" if s.get("needs_regeneration") else ""
             lines.append(
                 f"- {has_story} **{s['phase_id']}: {s['phase_name']}**{outdated}"
             )

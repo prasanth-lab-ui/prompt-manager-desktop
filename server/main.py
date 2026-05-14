@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -12,6 +13,7 @@ from server.routers import story_router, version_router, branch_router
 from server.routers import token_router
 from server.routers import review_router
 from server.routers import handoff_router
+from server.routers import settings_router
 from server.services.project_service import seed_sample_project
 
 
@@ -26,9 +28,14 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Prompt Manager", lifespan=lifespan)
 
+_origins_env = os.environ.get(
+    "ALLOWED_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000"
+)
+_allowed_origins = [o.strip() for o in _origins_env.split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:8000", "http://127.0.0.1:8000"],
+    allow_origins=_allowed_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -46,5 +53,6 @@ app.include_router(version_router.router)
 app.include_router(story_router.router)
 app.include_router(review_router.router)
 app.include_router(handoff_router.router)
+app.include_router(settings_router.router)
 app.include_router(prompt_router.router)
 app.include_router(project_router.router)

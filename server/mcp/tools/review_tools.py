@@ -1,117 +1,123 @@
 from mcp.server.fastmcp import FastMCP
 
-from server.services import review_service
+from server.services import prompt_service, review_service
 
 
 def register_review_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
-    def enhance_prompt(
-        project_slug: str,
-        phase_id: str,
-        api_key: str,
-        model: str = "claude-sonnet-4-6",
-    ) -> str:
+    def enhance_prompt(project_slug: str, phase_id: str) -> str:
         """
-        Enhance a prompt by adding missing edge cases, error handling, accessibility,
-        and loading states. Uses Claude API — requires an API key.
+        Prepare a prompt for enhancement by Claude Desktop.
+        Returns the current prompt content with enhancement instructions.
+        Claude should follow the instructions, then call write_prompt to save
+        the enhanced version.
 
         Args:
             project_slug: Project slug
             phase_id: Phase ID to enhance
-            api_key: Anthropic API key (get from console.anthropic.com)
-            model: Claude model to use (default: claude-sonnet-4-6)
         """
-        result = review_service.enhance_prompt(project_slug, phase_id, api_key, model)
-        enhancements = result.get("enhancements", [])
-        enh_str = (
-            "\n".join(f"- {e['category']}: {e['description']}" for e in enhancements)
-            if enhancements
-            else "No enhancements added."
-        )
+        data = prompt_service.get_prompt(project_slug, phase_id)
+        content = data.get("raw", "").strip()
+        if not content:
+            return f"Phase `{phase_id}` has no content to enhance. Write the prompt first."
+
         return (
-            f"Prompt enhanced for `{phase_id}`!\n\n"
-            f"**Enhancements added ({len(enhancements)}):**\n{enh_str}\n\n"
-            f"**Tokens:** before={result.get('before_tokens', '?')} → "
-            f"after={result.get('after_tokens', '?')}\n\n"
-            f"Use apply_review with action='enhance' to accept changes."
+            f"## Enhancement Task for `{phase_id}`\n\n"
+            f"Follow these instructions to enhance the prompt below:\n\n"
+            f"{review_service.ENHANCE_SYSTEM_PROMPT}\n\n"
+            f"---\n\n"
+            f"### Current Prompt\n\n"
+            f"{content}\n\n"
+            f"---\n\n"
+            f"After enhancing, call `write_prompt` with project_slug=`{project_slug}`, "
+            f"phase_id=`{phase_id}`, commit=True, and commit_message='enhance: added edge cases and error handling'."
         )
 
     @mcp.tool()
-    def optimize_prompt(
-        project_slug: str,
-        phase_id: str,
-        api_key: str,
-        model: str = "claude-sonnet-4-6",
-    ) -> str:
+    def optimize_prompt(project_slug: str, phase_id: str) -> str:
         """
-        Optimize a prompt to reduce token count without losing any meaning.
-        Uses Claude API — requires an API key.
+        Prepare a prompt for token optimization by Claude Desktop.
+        Returns the current prompt content with optimization instructions.
+        Claude should follow the instructions, then call write_prompt to save
+        the optimized version.
 
         Args:
             project_slug: Project slug
             phase_id: Phase ID to optimize
-            api_key: Anthropic API key
-            model: Claude model to use
         """
-        result = review_service.optimize_prompt(project_slug, phase_id, api_key, model)
+        data = prompt_service.get_prompt(project_slug, phase_id)
+        content = data.get("raw", "").strip()
+        if not content:
+            return f"Phase `{phase_id}` has no content to optimize."
+
         return (
-            f"Prompt optimized for `{phase_id}`!\n\n"
-            f"**Token reduction:** {result.get('reduction_pct', '?')}%\n"
-            f"**Tokens:** {result.get('before_tokens', '?')} → {result.get('after_tokens', '?')}\n\n"
-            f"Use apply_review with action='optimize' to accept changes."
+            f"## Optimization Task for `{phase_id}`\n\n"
+            f"Follow these instructions to optimize the prompt below:\n\n"
+            f"{review_service.OPTIMIZE_SYSTEM_PROMPT}\n\n"
+            f"---\n\n"
+            f"### Current Prompt\n\n"
+            f"{content}\n\n"
+            f"---\n\n"
+            f"After optimizing, call `write_prompt` with project_slug=`{project_slug}`, "
+            f"phase_id=`{phase_id}`, commit=True, and commit_message='optimize: reduced token count'."
         )
 
     @mcp.tool()
-    def detail_ui_prompt(
-        project_slug: str,
-        phase_id: str,
-        api_key: str,
-        model: str = "claude-sonnet-4-6",
-    ) -> str:
+    def detail_ui_prompt(project_slug: str, phase_id: str) -> str:
         """
-        Expand vague UI descriptions into precise specifications with hex colors,
-        typography, spacing, icon sizes, and component states.
-        Uses Claude API — requires an API key.
+        Prepare a UI prompt for detailed specification by Claude Desktop.
+        Returns the current prompt content with UI detailing instructions.
+        Claude should expand the UI Details section, then call write_prompt to save.
 
         Args:
             project_slug: Project slug
             phase_id: Phase ID
-            api_key: Anthropic API key
-            model: Claude model to use
         """
-        result = review_service.detail_ui_prompt(project_slug, phase_id, api_key, model)
-        new_colors = result.get("new_colors", [])
-        colors_str = (
-            "\n".join(f"- {c['key']}: {c['value']}" for c in new_colors)
-            if new_colors
-            else "No new colors added."
-        )
+        data = prompt_service.get_prompt(project_slug, phase_id)
+        content = data.get("raw", "").strip()
+        if not content:
+            return f"Phase `{phase_id}` has no content to detail."
+
         return (
-            f"UI details expanded for `{phase_id}`!\n\n"
-            f"**New colors ({len(new_colors)}):**\n{colors_str}\n\n"
-            f"**Tokens:** {result.get('before_tokens', '?')} → {result.get('after_tokens', '?')}\n\n"
-            f"Use apply_review with action='detail_ui' to accept changes."
+            f"## UI Detailing Task for `{phase_id}`\n\n"
+            f"Follow these instructions to expand the UI specifications below:\n\n"
+            f"{review_service.DETAIL_UI_SYSTEM_PROMPT}\n\n"
+            f"---\n\n"
+            f"### Current Prompt\n\n"
+            f"{content}\n\n"
+            f"---\n\n"
+            f"After detailing, call `write_prompt` with project_slug=`{project_slug}`, "
+            f"phase_id=`{phase_id}`, commit=True, and commit_message='detail_ui: expanded UI specifications'."
         )
 
     @mcp.tool()
     def apply_review(
         project_slug: str,
         phase_id: str,
-        action: str,
-        mode: str = "all",
+        content: str,
+        commit_message: str = "review: applied changes",
     ) -> str:
         """
-        Apply pending review changes to the prompt (accept all or specific sections).
+        Save reviewed/edited prompt content directly to a phase and commit it.
+        Use this after Claude Desktop has reviewed and improved the prompt content.
 
         Args:
             project_slug: Project slug
             phase_id: Phase ID
-            action: "enhance" | "optimize" | "detail_ui"
-            mode: "all" (accept everything) | "sections" (use section_ids param)
+            content: The reviewed/improved full prompt content to save
+            commit_message: Commit message describing what was changed
         """
-        result = review_service.apply_review(project_slug, phase_id, action, mode)
+        result = prompt_service.save_prompt(
+            project_slug,
+            phase_id,
+            content,
+            commit_message=commit_message,
+            should_commit=True,
+        )
+        c = result.get("commit", {})
         return (
-            f"Review applied for `{phase_id}` (action: {action}, mode: {mode})\n"
-            f"**Committed:** `{result.get('hash', 'N/A')}` — {result.get('message', '')}"
+            f"Review applied and saved for `{phase_id}`.\n"
+            f"**Words:** {result.get('word_count', '?')} | "
+            f"**Committed:** `{c.get('hash', 'N/A')}` — {c.get('message', commit_message)}"
         )

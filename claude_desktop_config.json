@@ -6,7 +6,8 @@
         "C:\\Users\\PrasanthSubramanian\\Codes\\projects\\prompt_manager\\server\\mcp\\server.py"
       ],
       "env": {
-        "ANTHROPIC_API_KEY": "your-api-key-here"
+        "ANTHROPIC_API_KEY": "your-api-key-here",
+        "DATA_DIR": "C:\\Users\\PrasanthSubramanian\\Codes\\projects\\prompt_manager\\data"
       }
     }
   }

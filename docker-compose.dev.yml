@@ -1,0 +1,20 @@
+services:
+  web:
+    build: .
+    image: prompt-manager:dev
+    container_name: prompt-manager-dev
+    ports:
+      - "${PORT:-8000}:8000"
+    volumes:
+      # Persistent data
+      - ./data:/data
+      # Mount source code for hot reload — changes are reflected instantly
+      - ./server:/app/server
+      - ./web:/app/web
+    environment:
+      - DATA_DIR=/data
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+    # --reload watches /app/server and /app/web for changes
+    command: uvicorn server.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app/server --reload-dir /app/web
+    restart: unless-stopped

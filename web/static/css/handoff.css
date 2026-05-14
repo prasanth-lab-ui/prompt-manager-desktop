@@ -44,12 +44,12 @@
 
 .handoff-config .radio-option:hover {
   border-color: var(--accent-blue);
-  background: rgba(88, 166, 255, 0.05);
+  background: var(--accent-bg-faint);
 }
 
 .handoff-config .radio-option.selected {
   border-color: var(--accent-blue);
-  background: rgba(88, 166, 255, 0.08);
+  background: var(--accent-bg-subtle);
 }
 
 .handoff-config .radio-option input[type="radio"] {
@@ -166,7 +166,7 @@
   background: var(--bg-secondary);
   color: var(--text-primary);
   font-weight: 500;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 1px 3px var(--shadow-light);
 }
 
 /* ── Document view ──────────────────────────────────────────────────────── */
@@ -336,7 +336,7 @@
 
 .session-card.active-session {
   border-color: var(--accent-blue);
-  background: rgba(88, 166, 255, 0.04);
+  background: var(--accent-bg-faint);
 }
 
 .session-card-header {
@@ -362,9 +362,9 @@
 }
 
 .session-status-badge.active {
-  background: rgba(63, 185, 80, 0.15);
+  background: var(--green-bg-muted);
   color: var(--accent-green);
-  border: 1px solid rgba(63, 185, 80, 0.3);
+  border: 1px solid var(--green-border);
 }
 
 .session-status-badge.completed {
@@ -374,9 +374,9 @@
 }
 
 .session-status-badge.interrupted {
-  background: rgba(255, 107, 53, 0.12);
+  background: var(--orange-bg-subtle);
   color: var(--accent-orange);
-  border: 1px solid rgba(255, 107, 53, 0.25);
+  border: 1px solid var(--orange-border);
 }
 
 .session-meta {
@@ -421,7 +421,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--shadow-overlay);
 }
 
 .quick-handoff-box {
@@ -431,7 +431,7 @@
   padding: 24px;
   width: 500px;
   max-width: 95vw;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 16px 48px var(--shadow-heavy);
 }
 
 .quick-handoff-box h3 {
@@ -488,7 +488,7 @@
   font-size: 13px;
   color: var(--text-primary);
   z-index: 300;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 16px var(--shadow-medium);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -583,12 +583,12 @@
 
 /* ── Warn banner ────────────────────────────────────────────────────────── */
 .handoff-warn {
-  background: rgba(255, 186, 62, 0.08);
-  border: 1px solid rgba(255, 186, 62, 0.3);
+  background: var(--orange-bg-faint);
+  border: 1px solid var(--orange-border);
   border-radius: 6px;
   padding: 10px 14px;
   font-size: 12px;
-  color: var(--accent-yellow, #ffba3e);
+  color: var(--accent-orange);
   margin-bottom: 14px;
   display: flex;
   align-items: center;

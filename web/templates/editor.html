@@ -175,7 +175,7 @@
 
   <!-- ── Merge in progress banner ─────────────────────────────────────── -->
   <div x-show="mergeInProgress && !isLocked"
-       style="padding:6px 16px;background:rgba(240,136,62,0.1);border-bottom:1px solid rgba(240,136,62,0.2);display:flex;align-items:center;gap:8px;font-size:12px;flex-shrink:0">
+       style="padding:6px 16px;background:var(--orange-bg-faint);border-bottom:1px solid var(--orange-border);display:flex;align-items:center;gap:8px;font-size:12px;flex-shrink:0">
     <span>⚠ Merge in progress: <strong x-text="mergeState.source_branch"></strong> → <strong x-text="mergeState.target_branch"></strong></span>
     <a :href="`/project/${slug}/phase/${phaseId}/merge?source=${mergeState.source_branch}&target=${mergeState.target_branch}`"
        class="btn btn-ghost btn-xs">Resume Merge</a>

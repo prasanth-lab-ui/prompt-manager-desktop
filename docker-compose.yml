@@ -1,0 +1,17 @@
+services:
+  web:
+    build: .
+    image: prompt-manager:latest
+    container_name: prompt-manager
+    ports:
+      - "${PORT:-8000}:8000"
+    volumes:
+      # All persistent data (DB + project files) lives in ./data on the host.
+      # This makes it easy for the MCP server (running on the host) to share
+      # the same data — point DATA_DIR to the absolute path of ./data.
+      - ./data:/data
+    environment:
+      - DATA_DIR=/data
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+    restart: unless-stopped

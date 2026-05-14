@@ -1,10 +1,10 @@
 /* ── Editor Layout ───────────────────────────────────────────────────────── */
 
 :root {
-  --editor-bg: #0D1117;
-  --editor-gutter: #161B22;
-  --editor-line-number: #484F58;
-  --editor-selection: rgba(88, 166, 255, 0.2);
+  --editor-bg: #0d1117;
+  --editor-gutter: #161b22;
+  --editor-line-number: #484f58;
+  --editor-selection: var(--accent-bg-subtle);
   --topbar-h: 48px;
   --statusbar-h: 30px;
 }
@@ -208,14 +208,14 @@
 }
 
 .alert-locked {
-  background: rgba(139,148,158,0.1);
-  border-bottom: 1px solid rgba(139,148,158,0.2);
+  background: var(--gray-bg-subtle);
+  border-bottom: 1px solid var(--gray-border);
   color: var(--text-secondary);
 }
 
 .alert-completed {
-  background: rgba(63,185,80,0.08);
-  border-bottom: 1px solid rgba(63,185,80,0.2);
+  background: var(--green-bg-subtle);
+  border-bottom: 1px solid var(--green-border);
   color: var(--accent-green);
 }
 
@@ -281,14 +281,14 @@
 }
 
 .nav-section-item.active {
-  background: rgba(88,166,255,0.08);
+  background: var(--accent-bg-subtle);
   color: var(--accent-blue);
   border-left-color: var(--accent-blue);
 }
 
 .nav-section-item.dragging { opacity: 0.4; }
 .nav-section-item.drag-over {
-  background: rgba(88,166,255,0.12);
+  background: var(--accent-bg-muted);
   border-left-color: var(--accent-blue);
 }
 
@@ -403,8 +403,8 @@
 }
 
 .color-badge {
-  background: rgba(88,166,255,0.15);
-  color: var(--accent-blue);
+  background: var(--accent-bg-subtle);
+  color: var(--accent-steel);
   border-radius: 10px;
   padding: 1px 6px;
   font-size: 10px;
@@ -616,7 +616,7 @@
 }
 
 .md-code {
-  background: rgba(110,118,129,0.2);
+  background: var(--gray-bg-subtle);
   border-radius: 3px;
   padding: 1px 5px;
   font-family: 'SF Mono', Consolas, monospace;

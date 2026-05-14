@@ -1,0 +1,47 @@
+{
+  "project_name": "saithanyam",
+  "description": "A sample mobile app project to demonstrate Prompt Manager",
+  "tech_stack": [
+    "Kotlin",
+    "Jetpack Compose",
+    "Material3"
+  ],
+  "design_system": {
+    "colors": {},
+    "icons": {}
+  },
+  "phases": [
+    {
+      "id": "phase_01",
+      "name": "Base Architecture",
+      "description": "Set up project structure, navigation, DI, and theming",
+      "status": "completed",
+      "depends_on": [],
+      "prompt_path": "prompts/phase_01_base-architecture/prompt.md",
+      "token_estimate": null,
+      "completion_marker": null
+    },
+    {
+      "id": "phase_02",
+      "name": "Home Screen",
+      "description": "Main home screen with feature list and navigation",
+      "status": "in_progress",
+      "depends_on": [],
+      "prompt_path": "prompts/phase_02_home-screen/prompt.md",
+      "token_estimate": null,
+      "completion_marker": null
+    },
+    {
+      "id": "phase_03",
+      "name": "Settings Screen",
+      "description": "App settings, preferences, and theme switcher",
+      "status": "locked",
+      "depends_on": [
+        "phase_02"
+      ],
+      "prompt_path": "prompts/phase_03_settings-screen/prompt.md",
+      "token_estimate": null,
+      "completion_marker": null
+    }
+  ]
+}

@@ -127,21 +127,21 @@
 .diff-section-badge:hover { opacity: 0.8; }
 
 .diff-section-badge.modified {
-  background: rgba(240, 136, 62, 0.12);
+  background: var(--orange-bg-subtle);
   color: var(--accent-orange);
-  border-color: rgba(240, 136, 62, 0.25);
+  border-color: var(--orange-border);
 }
 
 .diff-section-badge.added {
-  background: rgba(63, 185, 80, 0.12);
+  background: var(--green-bg-subtle);
   color: var(--accent-green);
-  border-color: rgba(63, 185, 80, 0.25);
+  border-color: var(--green-border);
 }
 
 .diff-section-badge.deleted {
-  background: rgba(248, 81, 73, 0.12);
+  background: var(--red-bg-subtle);
   color: var(--accent-red);
-  border-color: rgba(248, 81, 73, 0.25);
+  border-color: var(--red-border);
 }
 
 .diff-section-badge.unchanged {
@@ -211,7 +211,7 @@
 
 /* Line type colors */
 .diff-line.added {
-  background: rgba(63, 185, 80, 0.08);
+  background: var(--green-bg-subtle);
 }
 
 .diff-line.added .diff-line-content {
@@ -219,7 +219,7 @@
 }
 
 .diff-line.deleted {
-  background: rgba(248, 81, 73, 0.08);
+  background: var(--red-bg-subtle);
 }
 
 .diff-line.deleted .diff-line-content {
@@ -227,7 +227,7 @@
 }
 
 .diff-line.modified {
-  background: rgba(240, 136, 62, 0.06);
+  background: var(--orange-bg-faint);
 }
 
 .diff-line.modified .diff-line-content {
@@ -239,13 +239,13 @@
 }
 
 .diff-line.empty-placeholder {
-  background: rgba(33,38,45,0.5);
+  background: var(--diff-empty-bg);
   min-height: 20px;
 }
 
 /* Word-level change highlight */
 .diff-word-change {
-  background: rgba(240, 136, 62, 0.28);
+  background: var(--orange-word-highlight);
   border-radius: 2px;
   padding: 0 1px;
 }

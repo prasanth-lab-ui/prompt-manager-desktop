@@ -32,6 +32,16 @@
             </div>
             <span class="progress-label">{{ p.completed_phases }}/{{ p.phase_count }} phases</span>
           </div>
+          {% if p.tech_stack %}
+          <div class="project-card-tech">
+            {% for tech in p.tech_stack[:4] %}
+            <span class="badge-tech-sm">{{ tech }}</span>
+            {% endfor %}
+            {% if p.tech_stack | length > 4 %}
+            <span class="badge-tech-sm">+{{ p.tech_stack | length - 4 }}</span>
+            {% endif %}
+          </div>
+          {% endif %}
         </div>
       </a>
       {% endfor %}

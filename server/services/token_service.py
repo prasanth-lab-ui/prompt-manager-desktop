@@ -507,6 +507,64 @@ def update_model_preference(project_slug: str, model: str) -> dict:
     return {"project": project_slug, "model_preference": model}
 
 
+def get_all_project_settings() -> list[dict]:
+    with get_db() as conn:
+        rows = conn.execute("""
+            SELECT p.slug, p.name,
+                   COALESCE(ps.model_preference, 'claude-sonnet-4-6') AS model_preference,
+                   COALESCE(ps.token_budget_alert, 50000) AS token_budget_alert
+            FROM projects p
+            LEFT JOIN project_settings ps ON ps.project_id = p.id
+            ORDER BY p.name
+        """).fetchall()
+
+    results = []
+    for row in rows:
+        model = row["model_preference"]
+        info = CLAUDE_MODELS.get(model, CLAUDE_MODELS["claude-sonnet-4-6"])
+        budget = row["token_budget_alert"]
+        cost_usd = round((budget / 1_000_000) * info["input_price_per_mtok"], 4)
+        results.append({
+            "slug": row["slug"],
+            "name": row["name"],
+            "model_preference": model,
+            "token_budget_alert": budget,
+            "cost_per_run_usd": cost_usd,
+            "cost_per_run_inr": round(cost_usd * USD_TO_INR, 2),
+        })
+    return results
+
+
+def update_budget_alert(project_slug: str, budget: int) -> dict:
+    if budget < 1000:
+        raise ValueError("Budget must be at least 1,000 tokens")
+
+    with get_db() as conn:
+        project = conn.execute(
+            "SELECT id FROM projects WHERE slug = ?", (project_slug,)
+        ).fetchone()
+        if not project:
+            raise FileNotFoundError(f"Project '{project_slug}' not found")
+        project_id = project["id"]
+
+        existing = conn.execute(
+            "SELECT id FROM project_settings WHERE project_id = ?", (project_id,)
+        ).fetchone()
+
+        if existing:
+            conn.execute(
+                "UPDATE project_settings SET token_budget_alert = ? WHERE project_id = ?",
+                (budget, project_id),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO project_settings (project_id, model_preference, token_budget_alert) VALUES (?, 'claude-sonnet-4-6', ?)",
+                (project_id, budget),
+            )
+
+    return {"project": project_slug, "token_budget_alert": budget}
+
+
 def generate_optimization_tips(summary: dict) -> list[dict]:
     tips = []
     model = summary.get("model", "claude-sonnet-4-6")

@@ -1,8 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
+  <script>(function(){var t=localStorage.getItem('pm-theme')||'dark';document.documentElement.setAttribute('data-theme',t);})();</script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
   <title>{% block title %}Prompt Manager{% endblock %}</title>
   <link rel="stylesheet" href="/static/css/style.css" />
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -30,7 +34,16 @@
         </nav>
       </div>
 
+      <div class="sidebar-settings">
+        <a href="/settings" class="sidebar-settings-link" id="settings-link">
+          <span class="settings-link-icon">⚙</span> Settings
+        </a>
+      </div>
+
       <div class="sidebar-footer">
+        <button class="theme-toggle" id="theme-toggle" title="Toggle theme">
+          <span class="theme-icon"></span>
+        </button>
         <a href="/" class="btn btn-primary btn-sm" id="new-project-btn"
            onclick="window.__openNewProject && window.__openNewProject()">
           + New Project
@@ -45,6 +58,25 @@
   </div>
 
   <script src="/static/js/app.js"></script>
+  <script>
+    (function() {
+      var path = window.location.pathname;
+      var settingsLink = document.getElementById('settings-link');
+      if (settingsLink && path === '/settings') {
+        settingsLink.classList.add('active');
+      }
+
+      window.toggleTheme = function() {
+        var c = document.documentElement.getAttribute('data-theme');
+        var n = c === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', n);
+        localStorage.setItem('pm-theme', n);
+      };
+
+      var toggleBtn = document.getElementById('theme-toggle');
+      if (toggleBtn) toggleBtn.addEventListener('click', window.toggleTheme);
+    })();
+  </script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

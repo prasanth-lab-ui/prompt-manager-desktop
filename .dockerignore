@@ -1,0 +1,41 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Build caches
+.uv-cache/
+.uv/
+
+# Local data — mounted as a volume at runtime, never baked into the image
+data/
+projects/
+prompt_manager.db
+*.db
+
+# Git & IDE
+.git/
+.gitignore
+.claude/
+.vscode/
+.idea/
+
+# Docs & configs that don't belong in the image
+USER_MANUAL.md
+GRAPHIFY_GUIDE.md
+claude_desktop_config.json
+*.md
+
+# Docker files themselves
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+
+# Other tools
+graphify/

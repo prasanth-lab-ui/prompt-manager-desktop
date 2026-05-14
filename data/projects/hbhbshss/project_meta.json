@@ -1,0 +1,20 @@
+{
+  "created_at": "2026-04-18T09:42:12.239044+00:00",
+  "updated_at": "2026-04-18T09:42:12.239044+00:00",
+  "model_preference": "claude-sonnet-4-6",
+  "change_thresholds": {
+    "auto_apply_max_lines": 10,
+    "auto_apply_categories": [
+      "color",
+      "spacing",
+      "text_copy"
+    ],
+    "approval_required": [
+      "logic",
+      "architecture",
+      "new_feature",
+      "delete"
+    ],
+    "custom_rules": []
+  }
+}

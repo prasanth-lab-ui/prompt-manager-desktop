@@ -1,0 +1,651 @@
+{% extends "base.html" %}
+{% block title %}Settings — Prompt Manager{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="/static/css/settings.css" />
+
+<div x-data="settingsApp()" x-init="init()">
+
+  <!-- Page Header -->
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Settings</h1>
+      <p class="page-subtitle">Configure models, budgets, and connect AI agents</p>
+    </div>
+  </div>
+
+  <!-- Tab Nav -->
+  <div class="settings-tabs">
+    <button class="settings-tab" :class="{ active: tab === 'models' }" @click="tab = 'models'">
+      <span class="tab-icon">⚡</span> Models &amp; Thresholds
+    </button>
+    <button class="settings-tab" :class="{ active: tab === 'budgets' }" @click="tab = 'budgets'">
+      <span class="tab-icon">💰</span> Budgets
+    </button>
+    <button class="settings-tab" :class="{ active: tab === 'defaults' }" @click="tab = 'defaults'">
+      <span class="tab-icon">🔧</span> Defaults
+    </button>
+    <button class="settings-tab" :class="{ active: tab === 'mcp' }" @click="tab = 'mcp'">
+      <span class="tab-icon">🤖</span> MCP Guide
+    </button>
+  </div>
+
+  <!-- ── Tab 1: Models & Thresholds ───────────────────────────────────────── -->
+  <div x-show="tab === 'models'" x-cloak>
+    <div class="settings-section">
+      <div class="settings-section-header">
+        <h2>Model &amp; Token Threshold</h2>
+        <p class="settings-section-desc">Set the Claude model and budget alert threshold for each project. Changes are saved per-project immediately.</p>
+      </div>
+
+      <template x-if="loading">
+        <div class="settings-loading">Loading project settings…</div>
+      </template>
+
+      <template x-if="!loading && projects.length === 0">
+        <div class="empty-state-sm">No projects yet. <a href="/">Create one</a> to configure settings.</div>
+      </template>
+
+      <template x-if="!loading && projects.length > 0">
+        <div class="settings-table-wrap">
+          <table class="settings-table">
+            <thead>
+              <tr>
+                <th>Project</th>
+                <th>Model</th>
+                <th>Budget Alert (tokens)</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="p in projects" :key="p.slug">
+                <tr>
+                  <td>
+                    <a :href="'/project/' + p.slug" class="project-link" x-text="p.name"></a>
+                    <span class="project-slug" x-text="p.slug"></span>
+                  </td>
+                  <td>
+                    <select class="form-input form-select-sm" x-model="p.model_preference">
+                      <option value="claude-haiku-4-5">Claude Haiku 4.5 — Fast &amp; cheap</option>
+                      <option value="claude-sonnet-4-6">Claude Sonnet 4.6 — Balanced</option>
+                      <option value="claude-opus-4-6">Claude Opus 4.6 — Most capable</option>
+                    </select>
+                  </td>
+                  <td>
+                    <div class="budget-input-wrap">
+                      <input class="form-input form-input-sm" type="number"
+                             x-model.number="p.token_budget_alert"
+                             min="1000" max="200000" step="1000" />
+                      <span class="budget-hint" x-text="formatTokens(p.token_budget_alert)"></span>
+                    </div>
+                  </td>
+                  <td>
+                    <button class="btn btn-primary btn-xs"
+                            :disabled="p.saving"
+                            @click="saveProject(p)">
+                      <span x-show="!p.saving">Save</span>
+                      <span x-show="p.saving">…</span>
+                    </button>
+                    <span class="save-ok" x-show="p.saved" x-transition>✓</span>
+                    <span class="save-err" x-show="p.error" x-text="p.error"></span>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </template>
+    </div>
+
+    <!-- Model Reference Cards -->
+    <div class="settings-section">
+      <div class="settings-section-header">
+        <h2>Model Reference</h2>
+        <p class="settings-section-desc">Pricing in USD per million tokens (input / output).</p>
+      </div>
+      <div class="model-cards">
+        {% for key, m in models.items() %}
+        <div class="model-card model-tier-{{ m.tier }}">
+          <div class="model-card-header">
+            <span class="model-name">{{ m.display_name }}</span>
+            <span class="model-tier-badge tier-{{ m.tier }}">
+              {% if m.tier == 'low' %}Fast{% elif m.tier == 'mid' %}Balanced{% else %}Powerful{% endif %}
+            </span>
+          </div>
+          <div class="model-card-prices">
+            <div class="price-row"><span>Input</span><strong>${{ "%.2f"|format(m.input_price_per_mtok) }}/Mtok</strong></div>
+            <div class="price-row"><span>Output</span><strong>${{ "%.2f"|format(m.output_price_per_mtok) }}/Mtok</strong></div>
+          </div>
+          <div class="model-card-limits">
+            <span>{{ "{:,}".format(m.max_input_tokens) }} input tokens</span>
+            <span>{{ "{:,}".format(m.max_output_tokens) }} output tokens</span>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Tab 2: Budgets ────────────────────────────────────────────────────── -->
+  <div x-show="tab === 'budgets'" x-cloak>
+    <div class="settings-section">
+      <div class="settings-section-header">
+        <h2>Estimated Cost per Run</h2>
+        <p class="settings-section-desc">Cost estimate per full prompt evaluation at your configured token budget threshold, in USD and INR.</p>
+      </div>
+
+      <template x-if="loading">
+        <div class="settings-loading">Loading…</div>
+      </template>
+
+      <template x-if="!loading && projects.length > 0">
+        <div class="budget-cards">
+          <template x-for="p in projects" :key="p.slug">
+            <div class="budget-card">
+              <div class="budget-card-title" x-text="p.name"></div>
+              <div class="budget-card-model">
+                <span x-text="modelLabel(p.model_preference)"></span>
+              </div>
+              <div class="budget-card-tokens">
+                <span x-text="formatTokens(p.token_budget_alert)"></span> token budget
+              </div>
+              <div class="budget-card-cost">
+                <span class="cost-usd" x-text="'$' + p.cost_per_run_usd.toFixed(4)"></span>
+                <span class="cost-inr" x-text="'≈ ₹' + p.cost_per_run_inr.toFixed(2)"></span>
+              </div>
+              <div class="budget-card-actions">
+                <a :href="'/project/' + p.slug + '/tokens'" class="btn btn-ghost btn-xs">View Token Dashboard →</a>
+              </div>
+            </div>
+          </template>
+        </div>
+      </template>
+    </div>
+
+    <div class="settings-section">
+      <div class="settings-section-header">
+        <h2>Budget Tips</h2>
+      </div>
+      <div class="tips-list">
+        <div class="tip-item">
+          <span class="tip-icon">💡</span>
+          <div><strong>Use Haiku for iteration</strong> — Claude Haiku 4.5 is 73% cheaper than Sonnet. Use it while writing and testing prompts; switch to Sonnet for final review.</div>
+        </div>
+        <div class="tip-item">
+          <span class="tip-icon">✂️</span>
+          <div><strong>Trim context dependencies</strong> — Every phase that depends on another adds its full token count. Keep dependency chains short.</div>
+        </div>
+        <div class="tip-item">
+          <span class="tip-icon">📉</span>
+          <div><strong>Set conservative thresholds</strong> — A 50K token alert keeps single-phase costs under $0.15 on Sonnet. For large projects, consider 30K per phase.</div>
+        </div>
+        <div class="tip-item">
+          <span class="tip-icon">🔁</span>
+          <div><strong>Optimize before final commit</strong> — Use the <em>Optimize Prompt</em> review action (editor → Review tab) to compress prompts before tagging a release.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Tab 3: Defaults ───────────────────────────────────────────────────── -->
+  <div x-show="tab === 'defaults'" x-cloak>
+    <div class="settings-section">
+      <div class="settings-section-header">
+        <h2>New Project Defaults</h2>
+        <p class="settings-section-desc">These defaults are applied when new projects are created. Stored locally in your browser — they do not affect existing projects.</p>
+      </div>
+
+      <div class="defaults-form">
+        <div class="form-group">
+          <label class="form-label">Default Model</label>
+          <select class="form-input" x-model="defaults.model" @change="saveDefaults()">
+            <option value="claude-haiku-4-5">Claude Haiku 4.5 — Fast &amp; cheap</option>
+            <option value="claude-sonnet-4-6">Claude Sonnet 4.6 — Balanced (Recommended)</option>
+            <option value="claude-opus-4-6">Claude Opus 4.6 — Most capable</option>
+          </select>
+          <span class="form-hint">New projects will use this model for token counting and budget alerts.</span>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Default Budget Alert (tokens)</label>
+          <input class="form-input" type="number"
+                 x-model.number="defaults.budget"
+                 min="1000" max="200000" step="1000"
+                 @change="saveDefaults()" />
+          <span class="form-hint">Budget warning shown when a phase exceeds this many tokens. Default: 50,000.</span>
+        </div>
+
+        <div class="defaults-note">
+          <span class="note-icon">ℹ️</span>
+          Saved to browser localStorage. These values are used as hints only — each project's actual settings can be changed above in <strong>Models &amp; Thresholds</strong>.
+        </div>
+
+        <div class="defaults-saved" x-show="defaults.saved" x-transition>✓ Defaults saved to browser</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Tab 4: MCP Guide ──────────────────────────────────────────────────── -->
+  <div x-show="tab === 'mcp'" x-cloak>
+
+    <!-- Setup Steps -->
+    <div class="settings-section">
+      <div class="settings-section-header">
+        <h2>Connect Claude Desktop via MCP</h2>
+        <p class="settings-section-desc">The Model Context Protocol (MCP) server lets Claude Desktop read and write your prompts, create projects, run reviews, and more — directly from a conversation.</p>
+      </div>
+
+      <div class="guide-steps">
+
+        <div class="guide-step">
+          <div class="step-number">1</div>
+          <div class="step-body">
+            <h3>Verify MCP Server is Installed</h3>
+            <p>Ensure the MCP package is installed in your virtual environment. From the project directory:</p>
+            <div class="code-block-wrap">
+              <pre class="code-block"># Activate venv and check
+.venv\Scripts\activate
+python -c "import mcp; print('MCP OK')"</pre>
+              <button class="copy-btn" @click="copy('.venv\\Scripts\\activate\npython -c \"import mcp; print(\'MCP OK\')\"')">Copy</button>
+            </div>
+            <p>If you see <code>ModuleNotFoundError</code>, install with:</p>
+            <div class="code-block-wrap">
+              <pre class="code-block">pip install "mcp>=1.0.0"</pre>
+              <button class="copy-btn" @click="copy('pip install \"mcp>=1.0.0\"')">Copy</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="guide-step">
+          <div class="step-number">2</div>
+          <div class="step-body">
+            <h3>Configure Claude Desktop</h3>
+            <p>Open Claude Desktop → <strong>Settings → Developer → Edit Config</strong> and add the following entry inside <code>mcpServers</code>:</p>
+            <div class="code-block-wrap">
+              <pre class="code-block" id="mcp-config">{{ '{' }}
+  "mcpServers": {{ '{' }}
+    "prompt-manager": {{ '{' }}
+      "command": "{{ venv_python }}",
+      "args": ["{{ server_script }}"],
+      "env": {{ '{' }}
+        "ANTHROPIC_API_KEY": "your-api-key-here"
+      {{ '}' }}
+    {{ '}' }}
+  {{ '}' }}
+{{ '}' }}</pre>
+              <button class="copy-btn" @click="copyMcpConfig()">Copy Config</button>
+            </div>
+            <div class="guide-note">
+              The <code>ANTHROPIC_API_KEY</code> is <strong>optional for MCP use</strong>. All 44 tools — including Review (Enhance / Optimize / Detail UI) and Story generation — work without it via Claude Desktop, because Claude Desktop itself performs the AI tasks. An API key is only needed when triggering reviews or story generation directly from the web UI.
+            </div>
+          </div>
+        </div>
+
+        <div class="guide-step">
+          <div class="step-number">3</div>
+          <div class="step-body">
+            <h3>Restart Claude Desktop</h3>
+            <p>Fully quit Claude Desktop (not just close the window) and relaunch it. On Windows: right-click the system tray icon → Quit, then reopen.</p>
+          </div>
+        </div>
+
+        <div class="guide-step">
+          <div class="step-number">4</div>
+          <div class="step-body">
+            <h3>Verify the Connection</h3>
+            <p>In a new Claude Desktop conversation, type:</p>
+            <div class="code-block-wrap">
+              <pre class="code-block">List all my Prompt Manager projects</pre>
+              <button class="copy-btn" @click="copy('List all my Prompt Manager projects')">Copy</button>
+            </div>
+            <p>You should see a response listing your projects. If Claude says it doesn't have access to tools, check that the config path is correct and restart again.</p>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Tool Reference -->
+    <div class="settings-section">
+      <div class="settings-section-header">
+        <h2>Tool Reference — 44 Tools in 9 Groups</h2>
+        <p class="settings-section-desc">All tools are available directly in Claude Desktop conversation. You never need to write JSON — just describe what you want.</p>
+      </div>
+
+      <!-- Projects -->
+      <div class="tool-group">
+        <div class="tool-group-header">
+          <span class="tool-group-icon">📁</span>
+          <h3>Projects <span class="tool-count">5 tools</span></h3>
+        </div>
+        <div class="tool-rows">
+          <div class="tool-row"><code>list_projects</code><span>List all projects with phase counts and status</span></div>
+          <div class="tool-row"><code>create_project</code><span>Create a new project (name, description, tech stack)</span></div>
+          <div class="tool-row"><code>get_project</code><span>Get full project details including all phases</span></div>
+          <div class="tool-row"><code>update_project</code><span>Update project name, description, or tech stack</span></div>
+          <div class="tool-row"><code>delete_project</code><span>Delete a project and all its data</span></div>
+        </div>
+        <div class="tool-example">
+          <strong>Example:</strong> <em>"Create a project called Task Manager App with React and Node.js"</em>
+        </div>
+      </div>
+
+      <!-- Phases -->
+      <div class="tool-group">
+        <div class="tool-group-header">
+          <span class="tool-group-icon">📋</span>
+          <h3>Phases <span class="tool-count">5 tools</span></h3>
+        </div>
+        <div class="tool-rows">
+          <div class="tool-row"><code>add_phase</code><span>Add a single phase with name, description, order, and dependencies</span></div>
+          <div class="tool-row"><code>add_multiple_phases</code><span>Add several phases at once from a JSON list</span></div>
+          <div class="tool-row"><code>list_phases</code><span>List all phases and their statuses for a project</span></div>
+          <div class="tool-row"><code>update_phase_status</code><span>Set phase status to locked / in_progress / completed</span></div>
+          <div class="tool-row"><code>reorder_phases</code><span>Change the sort order of phases</span></div>
+        </div>
+        <div class="tool-example">
+          <strong>Example:</strong> <em>"Add phases for Architecture, Data Layer, and Home Screen to my Task Manager App"</em>
+        </div>
+      </div>
+
+      <!-- Prompts -->
+      <div class="tool-group">
+        <div class="tool-group-header">
+          <span class="tool-group-icon">✏️</span>
+          <h3>Prompts <span class="tool-count">4 tools</span></h3>
+        </div>
+        <div class="tool-rows">
+          <div class="tool-row"><code>read_prompt</code><span>Read the current prompt content for a phase</span></div>
+          <div class="tool-row"><code>write_prompt</code><span>Write or replace the full prompt for a phase</span></div>
+          <div class="tool-row"><code>write_prompt_section</code><span>Update a specific section within a prompt</span></div>
+          <div class="tool-row"><code>inject_context</code><span>Inject project context (tech stack, dependencies) into a prompt</span></div>
+        </div>
+        <div class="tool-example">
+          <strong>Example:</strong> <em>"Read the Architecture prompt for my Task Manager App, then add a section about API design"</em>
+        </div>
+      </div>
+
+      <!-- Auto-Gen -->
+      <div class="tool-group tool-group-featured">
+        <div class="tool-group-header">
+          <span class="tool-group-icon">⭐</span>
+          <h3>Auto-Generation <span class="tool-count">4 tools</span></h3>
+        </div>
+        <div class="tool-rows">
+          <div class="tool-row tool-row-featured"><code>create_full_project_from_idea</code><span>One command: describe your app and get a complete project with phases + prompts generated automatically</span></div>
+          <div class="tool-row"><code>auto_generate_project_plan</code><span>Generate a phase plan for an existing project</span></div>
+          <div class="tool-row"><code>auto_generate_phase_prompt</code><span>Generate a prompt for a specific phase</span></div>
+          <div class="tool-row"><code>auto_generate_all_prompts</code><span>Batch generate prompts for all phases in a project</span></div>
+        </div>
+        <div class="tool-example">
+          <strong>Best starting point:</strong> <em>"Create a full project from this idea: A mobile app for tracking daily water intake with streaks and reminders"</em>
+        </div>
+      </div>
+
+      <!-- Version Control -->
+      <div class="tool-group">
+        <div class="tool-group-header">
+          <span class="tool-group-icon">🔀</span>
+          <h3>Version Control <span class="tool-count">9 tools</span></h3>
+        </div>
+        <div class="tool-rows">
+          <div class="tool-row"><code>commit_prompt</code><span>Save the current prompt state as a named commit</span></div>
+          <div class="tool-row"><code>get_version_history</code><span>List all commits for a phase</span></div>
+          <div class="tool-row"><code>diff_versions</code><span>Compare two commits line by line</span></div>
+          <div class="tool-row"><code>rollback_prompt</code><span>Restore a phase prompt to an earlier commit</span></div>
+          <div class="tool-row"><code>create_tag</code><span>Tag a commit as a named milestone (e.g. v1.0)</span></div>
+          <div class="tool-row"><code>list_tags</code><span>List all tags for a phase</span></div>
+          <div class="tool-row"><code>create_branch</code><span>Create a new branch from the current HEAD</span></div>
+          <div class="tool-row"><code>switch_branch</code><span>Switch a phase's working branch</span></div>
+          <div class="tool-row"><code>list_branches</code><span>List all branches for a phase</span></div>
+        </div>
+        <div class="tool-example">
+          <strong>Example:</strong> <em>"Commit the Architecture prompt with message 'added microservices section', then tag it as v1.0"</em>
+        </div>
+      </div>
+
+      <!-- Review -->
+      <div class="tool-group">
+        <div class="tool-group-header">
+          <span class="tool-group-icon">🔍</span>
+          <h3>AI Review <span class="tool-count">4 tools</span></h3>
+        </div>
+        <div class="tool-rows">
+          <div class="tool-row"><code>enhance_prompt</code><span>Returns the prompt with enhancement instructions — Claude Desktop performs the review and saves via write_prompt</span></div>
+          <div class="tool-row"><code>optimize_prompt</code><span>Returns the prompt with optimization instructions — Claude Desktop compresses it and saves via write_prompt</span></div>
+          <div class="tool-row"><code>detail_ui_prompt</code><span>Returns the prompt with UI detailing instructions — Claude Desktop expands UI specs and saves via write_prompt</span></div>
+          <div class="tool-row"><code>apply_review</code><span>Save a reviewed prompt directly (no API key needed — Claude Desktop writes the content)</span></div>
+        </div>
+        <div class="tool-example">
+          <strong>Example:</strong> <em>"Enhance the Home Screen prompt for my app"</em> — no API key needed via Claude Desktop
+        </div>
+      </div>
+
+      <!-- Token -->
+      <div class="tool-group">
+        <div class="tool-group-header">
+          <span class="tool-group-icon">📊</span>
+          <h3>Token &amp; Cost <span class="tool-count">4 tools</span></h3>
+        </div>
+        <div class="tool-rows">
+          <div class="tool-row"><code>count_tokens</code><span>Count tokens for a specific phase prompt</span></div>
+          <div class="tool-row"><code>get_project_token_summary</code><span>Project-wide token totals, cost, and optimization tips</span></div>
+          <div class="tool-row"><code>compare_models</code><span>Compare token cost across Haiku / Sonnet / Opus for a phase</span></div>
+          <div class="tool-row"><code>set_model_preference</code><span>Set the preferred model for a project</span></div>
+        </div>
+        <div class="tool-example">
+          <strong>Example:</strong> <em>"Show me the token summary for my Task Manager App and compare costs across models"</em>
+        </div>
+      </div>
+
+      <!-- Handoff -->
+      <div class="tool-group">
+        <div class="tool-group-header">
+          <span class="tool-group-icon">🤝</span>
+          <h3>Handoff &amp; Sessions <span class="tool-count">6 tools</span></h3>
+        </div>
+        <div class="tool-rows">
+          <div class="tool-row"><code>generate_handoff</code><span>Create a transition document + resumable prompt for agent handoff</span></div>
+          <div class="tool-row"><code>get_resumable_prompt</code><span>Get the resumable prompt from the latest handoff</span></div>
+          <div class="tool-row"><code>list_handoffs</code><span>List all handoffs for a project</span></div>
+          <div class="tool-row"><code>start_session</code><span>Start a new agent session (tracks work done)</span></div>
+          <div class="tool-row"><code>get_active_session</code><span>Get the currently active session for a project</span></div>
+          <div class="tool-row"><code>list_sessions</code><span>List all sessions for a project</span></div>
+        </div>
+        <div class="tool-example">
+          <strong>Example:</strong> <em>"Generate a handoff for my Task Manager App — I've finished Architecture and am about to start Data Layer"</em>
+        </div>
+      </div>
+
+      <!-- Story -->
+      <div class="tool-group">
+        <div class="tool-group-header">
+          <span class="tool-group-icon">📖</span>
+          <h3>Stories <span class="tool-count">4 tools</span></h3>
+        </div>
+        <div class="tool-rows">
+          <div class="tool-row"><code>get_story</code><span>Read the narrative story for a phase</span></div>
+          <div class="tool-row"><code>generate_story</code><span>Returns the prompt with story-writing instructions — Claude Desktop writes the story and saves via save_story</span></div>
+          <div class="tool-row"><code>save_story</code><span>Save story content written by Claude Desktop to a phase</span></div>
+          <div class="tool-row"><code>list_story_status</code><span>Show which phases have stories and whether they are up-to-date</span></div>
+        </div>
+        <div class="tool-example">
+          <strong>Example:</strong> <em>"Generate a story for the Architecture phase"</em> — Claude Desktop writes it, no API key needed
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Workflow Examples -->
+    <div class="settings-section">
+      <div class="settings-section-header">
+        <h2>Workflow Examples</h2>
+        <p class="settings-section-desc">Copy these prompts directly into Claude Desktop to get started.</p>
+      </div>
+
+      <div class="workflow-cards">
+        <div class="workflow-card">
+          <div class="workflow-card-title">🚀 Start a New Project End-to-End</div>
+          <div class="code-block-wrap">
+            <pre class="code-block">Create a full project from this idea: [describe your app in 2-3 sentences — include what it does, who uses it, and the main screens or features]. Use complexity level "medium".</pre>
+            <button class="copy-btn" @click="copy('Create a full project from this idea: [describe your app in 2-3 sentences — include what it does, who uses it, and the main screens or features]. Use complexity level \"medium\".')">Copy</button>
+          </div>
+          <p>This creates the project, generates 8 phases with descriptions, and writes a full prompt for each phase automatically.</p>
+        </div>
+
+        <div class="workflow-card">
+          <div class="workflow-card-title">🔄 Resume After a Context Switch</div>
+          <div class="code-block-wrap">
+            <pre class="code-block">Get the resumable prompt for my [project-name] project and summarize what was done and what comes next.</pre>
+            <button class="copy-btn" @click="copy('Get the resumable prompt for my [project-name] project and summarize what was done and what comes next.')">Copy</button>
+          </div>
+          <p>Use this at the start of a new session to restore full context from the last handoff.</p>
+        </div>
+
+        <div class="workflow-card">
+          <div class="workflow-card-title">📉 Audit Token Usage</div>
+          <div class="code-block-wrap">
+            <pre class="code-block">Show me the token summary for [project-name], compare costs across all models, and give me optimization tips.</pre>
+            <button class="copy-btn" @click="copy('Show me the token summary for [project-name], compare costs across all models, and give me optimization tips.')">Copy</button>
+          </div>
+          <p>Get a full breakdown of how many tokens each phase uses and how to reduce costs.</p>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- end MCP tab -->
+
+  <!-- Toast -->
+  <div class="toast" :class="{ show: toast.show }" x-text="toast.msg"></div>
+
+</div><!-- end x-data -->
+{% endblock %}
+
+{% block scripts %}
+<script>
+function settingsApp() {
+  return {
+    tab: 'models',
+    loading: true,
+    projects: [],
+    defaults: { model: 'claude-sonnet-4-6', budget: 50000, saved: false },
+    toast: { show: false, msg: '' },
+
+    modelLabels: {
+      'claude-haiku-4-5': 'Haiku 4.5',
+      'claude-sonnet-4-6': 'Sonnet 4.6',
+      'claude-opus-4-6': 'Opus 4.6',
+    },
+
+    init() {
+      this.loadDefaults();
+      this.loadProjects();
+    },
+
+    loadDefaults() {
+      const m = localStorage.getItem('pm_default_model');
+      const b = localStorage.getItem('pm_default_budget');
+      if (m) this.defaults.model = m;
+      if (b) this.defaults.budget = parseInt(b, 10);
+    },
+
+    saveDefaults() {
+      localStorage.setItem('pm_default_model', this.defaults.model);
+      localStorage.setItem('pm_default_budget', String(this.defaults.budget));
+      this.defaults.saved = true;
+      setTimeout(() => { this.defaults.saved = false; }, 2000);
+    },
+
+    async loadProjects() {
+      this.loading = true;
+      try {
+        const res = await fetch('/api/settings');
+        const data = await res.json();
+        this.projects = data.map(p => ({
+          ...p,
+          saving: false,
+          saved: false,
+          error: '',
+        }));
+      } catch (e) {
+        this.showToast('Failed to load settings');
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async saveProject(p) {
+      p.saving = true;
+      p.saved = false;
+      p.error = '';
+      try {
+        const [modelRes, budgetRes] = await Promise.all([
+          fetch(`/api/projects/${p.slug}/settings/model`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: p.model_preference }),
+          }),
+          fetch(`/api/projects/${p.slug}/settings/budget`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ budget: p.token_budget_alert }),
+          }),
+        ]);
+
+        if (!modelRes.ok || !budgetRes.ok) {
+          const err = !modelRes.ok ? await modelRes.json() : await budgetRes.json();
+          throw new Error(err.detail || 'Save failed');
+        }
+
+        // Recalculate cost estimate
+        const modelPrices = {
+          'claude-haiku-4-5': 0.80,
+          'claude-sonnet-4-6': 3.00,
+          'claude-opus-4-6': 15.00,
+        };
+        const price = modelPrices[p.model_preference] || 3.00;
+        p.cost_per_run_usd = parseFloat(((p.token_budget_alert / 1_000_000) * price).toFixed(4));
+        p.cost_per_run_inr = parseFloat((p.cost_per_run_usd * 84).toFixed(2));
+
+        p.saved = true;
+        setTimeout(() => { p.saved = false; }, 2500);
+        this.showToast(`Saved settings for ${p.name}`);
+      } catch (e) {
+        p.error = e.message;
+        setTimeout(() => { p.error = ''; }, 4000);
+      } finally {
+        p.saving = false;
+      }
+    },
+
+    formatTokens(n) {
+      if (n >= 1000) return (n / 1000).toFixed(0) + 'K';
+      return n;
+    },
+
+    modelLabel(key) {
+      return this.modelLabels[key] || key;
+    },
+
+    copy(text) {
+      navigator.clipboard.writeText(text).then(() => {
+        this.showToast('Copied to clipboard');
+      });
+    },
+
+    copyMcpConfig() {
+      const el = document.getElementById('mcp-config');
+      navigator.clipboard.writeText(el.textContent.trim()).then(() => {
+        this.showToast('Config copied to clipboard');
+      });
+    },
+
+    showToast(msg) {
+      this.toast.msg = msg;
+      this.toast.show = true;
+      setTimeout(() => { this.toast.show = false; }, 2500);
+    },
+  };
+}
+</script>
+{% endblock %}
